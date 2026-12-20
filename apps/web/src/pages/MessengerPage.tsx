@@ -6,16 +6,15 @@ import { isAdminRole, useMyRole } from "../lib/admin";
 import {
   useConversations,
   useCreateConversation,
-  useMarkRead,
-  useMessages,
-  useReact,
-  useSendMessage,
+  useSearchMessages,
   type Conversation,
 } from "../lib/chat";
 import { useChatSocket } from "../lib/chatSocket";
-import { IconChevronLeft, IconSearch, IconMessage, IconLock, IconThumbUp, IconPlus } from "../components/Icons";
+import { IconSearch, IconMessage, IconPlus } from "../components/Icons";
+import { ConversationView } from "../components/chat/ConversationView";
+import { PeoplePicker } from "../components/chat/PeoplePicker";
 import { Modal } from "../components/motion";
-import { useSearchParams, useNavigate } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 export function MessengerPage() {
@@ -35,6 +34,12 @@ export function MessengerPage() {
   const [activeId, setActiveId] = useState<string>();
   const [searchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState("");
+  const [focusId, setFocusId] = useState<string>();
+  const { data: foundMessages } = useSearchMessages(searchQuery);
+  const open = (id: string | undefined, messageId?: string) => {
+    setActiveId(id);
+    setFocusId(messageId);
+  };
   const [sidebarTab, setSidebarTab] = useState<"chats" | "channels" | "directory">("chats");
 
   // Modals
@@ -42,12 +47,12 @@ export function MessengerPage() {
   const [showNewChannelModal, setShowNewChannelModal] = useState(false);
 
   // New member form
-  const [newMemberName, setNewMemberName] = useState("");
   const [newMemberEmail, setNewMemberEmail] = useState("");
   const [newMemberRole, setNewMemberRole] = useState<"MEMBER" | "ADMIN">("MEMBER");
 
   // New channel form
   const [newChannelTitle, setNewChannelTitle] = useState("");
+  const [newChannelMembers, setNewChannelMembers] = useState<string[]>([]);
   const didAutoSelectRef = useRef(false);
 
   useEffect(() => {
@@ -68,7 +73,7 @@ export function MessengerPage() {
 
   const nameOf = useMemo(() => {
     const map = new Map((members ?? []).map((m) => [m.user_id, m.display_name]));
-    return (id: string) => map.get(id) ?? id.slice(0, 6);
+    return (id: string) => map.get(id) ?? "Người đã rời công ty";
   }, [members]);
 
   // Map each user to department name
@@ -106,12 +111,13 @@ export function MessengerPage() {
     if (!newChannelTitle.trim()) return;
     const formattedTitle = newChannelTitle.startsWith("#") ? newChannelTitle.trim() : `#${newChannelTitle.trim()}`;
     createConv.mutate(
-      { type: "CHANNEL", title: formattedTitle },
+      { type: "CHANNEL", title: formattedTitle, member_ids: newChannelMembers },
       {
         onSuccess: (c) => {
           setActiveId(c.id);
           setShowNewChannelModal(false);
           setNewChannelTitle("");
+          setNewChannelMembers([]);
           toast.success(`Đã tạo kênh ${formattedTitle}`);
         },
       }
@@ -125,9 +131,8 @@ export function MessengerPage() {
       { email: newMemberEmail.trim(), role: newMemberRole },
       {
         onSuccess: () => {
-          toast.success(`Đã cấp quyền mời nhân sự ${newMemberEmail}. Mật khẩu khởi tạo: password123`);
+          toast.success(`Đã gửi lời mời tới ${newMemberEmail}`);
           setShowAddMemberModal(false);
-          setNewMemberName("");
           setNewMemberEmail("");
         },
         onError: (err) => toast.error(err instanceof Error ? err.message : "Thêm nhân viên thất bại"),
@@ -196,7 +201,6 @@ export function MessengerPage() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="flex h-2 w-2 shrink-0 rounded-full bg-emerald-400 animate-pulse motion-reduce:animate-none"></span>
               <h1 className="text-sm font-semibold tracking-tight text-white flex items-center gap-1.5">
                 <IconMessage className="h-4 w-4 shrink-0" />
                 <span>Tin nhắn & Kênh Doanh nghiệp</span>
@@ -224,7 +228,7 @@ export function MessengerPage() {
                 onClick={() => setShowAddMemberModal(true)}
                 className="touch-target-row flex items-center justify-center gap-1.5 rounded-xl bg-white text-black px-3.5 py-1.5 text-xs font-semibold hover:bg-slate-200 transition-all motion-reduce:transition-none active:scale-95 shadow-sm md:min-h-0"
               >
-                <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>Cấp tài khoản nhân viên</span>
+                <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>Mời nhân viên</span>
               </button>
             )}
           </div>
@@ -245,9 +249,12 @@ export function MessengerPage() {
               <IconSearch className="pointer-events-none absolute left-3 text-slate-400 h-3.5 w-3.5" />
               <input
                 type="text"
-                placeholder="Tìm cuộc trò chuyện, nhân viên…"
+                placeholder="Tìm cuộc trò chuyện hoặc nội dung tin"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSidebarTab("chats"); // where the results are shown
+                }}
                 className="input-mobile-safe w-full rounded-xl bg-slate-100 py-1.5 pl-9 pr-3 text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:ring-1 focus:ring-black transition-all motion-reduce:transition-none"
               />
             </div>
@@ -305,7 +312,7 @@ export function MessengerPage() {
                   <li key={c.id}>
                     <button
                       type="button"
-                      onClick={() => setActiveId(c.id)}
+                      onClick={() => open(c.id)}
                       className={`touch-target-row flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors motion-reduce:transition-none ${
                         isSelected ? "bg-slate-100 border-l-3 border-black" : "hover:bg-slate-50"
                       }`}
@@ -327,13 +334,37 @@ export function MessengerPage() {
                           )}
                         </div>
                         <p className="truncate text-[11px] text-slate-400 mt-0.5">
-                          {isChannel ? "Kênh phòng ban" : "Tin nhắn cá nhân"}
+                          {c.last_message
+                            ? `${c.last_message_by === me?.id ? "Bạn: " : isChannel && c.last_message_by ? `${nameOf(c.last_message_by)}: ` : ""}${c.last_message}`
+                            : "Chưa có tin nhắn"}
                         </p>
                       </div>
                     </button>
                   </li>
                 );
               })}
+              {searchQuery.trim().length >= 2 && !!foundMessages?.length && (
+                <li className="px-3 pb-1 pt-3 text-[11px] font-semibold text-slate-500">Trong tin nhắn</li>
+              )}
+              {searchQuery.trim().length >= 2 &&
+                foundMessages?.map((m) => {
+                  const where = conversations?.find((c) => c.id === m.conversation_id);
+                  return (
+                    <li key={m.id}>
+                      <button
+                        type="button"
+                        onClick={() => open(m.conversation_id, m.id)}
+                        className="block min-h-[44px] w-full px-3 py-2 text-left hover:bg-slate-50"
+                      >
+                        <p className="truncate text-[11px] text-slate-500">
+                          {nameOf(m.sender_id)}
+                          {where && ` · ${title(where)}`} · {new Date(m.created_at).toLocaleDateString("vi-VN")}
+                        </p>
+                        <p className="line-clamp-2 text-xs text-slate-900">{m.content}</p>
+                      </button>
+                    </li>
+                  );
+                })}
             </ul>
           )}
 
@@ -349,7 +380,7 @@ export function MessengerPage() {
                   <button
                     type="button"
                     key={c.id}
-                    onClick={() => setActiveId(c.id)}
+                    onClick={() => open(c.id)}
                     className={`touch-target-row flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors motion-reduce:transition-none ${
                       isSelected ? "bg-slate-900 text-white font-medium" : "text-slate-700 hover:bg-slate-100"
                     }`}
@@ -387,7 +418,6 @@ export function MessengerPage() {
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-white text-[11px] font-medium">
                               {m.display_name.slice(0, 2).toUpperCase()}
-                              <span className="absolute bottom-0 right-0 h-2 w-2 rounded-full bg-emerald-500 border border-white"></span>
                             </div>
                             <div className="min-w-0">
                               <p className="truncate text-xs font-medium text-slate-900 flex items-center gap-1.5">
@@ -430,10 +460,12 @@ export function MessengerPage() {
               key={active.id}
               conv={active}
               title={title(active)}
-              nameOf={nameOf}
-              userDeptMap={userDeptMap}
+              people={members ?? []}
+              deptOf={userDeptMap}
               meId={me?.id ?? ""}
-              onBack={() => setActiveId(undefined)}
+              focusId={focusId}
+              onBack={() => open(undefined)}
+              onLeft={() => open(undefined)}
             />
           ) : (
             <div className="hidden h-full flex-col items-center justify-center text-xs text-slate-400 md:flex">
@@ -452,8 +484,8 @@ export function MessengerPage() {
         open={showAddMemberModal}
         onClose={() => setShowAddMemberModal(false)}
         size="md"
-        title="Cấp tài khoản nhân viên mới"
-        description="Nhân viên được tạo sẽ lập tức gia nhập Không gian làm việc và đồng bộ vào danh bạ phòng ban."
+        title="Mời nhân viên"
+        description="Người được mời nhận email có liên kết để vào không gian làm việc."
         footer={
           <>
             <button
@@ -469,24 +501,12 @@ export function MessengerPage() {
               disabled={inviteMember.isPending}
               className="touch-target-row rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 md:min-h-0"
             >
-              {inviteMember.isPending ? "Đang tạo…" : "Cấp tài khoản"}
+              {inviteMember.isPending ? "Đang gửi…" : "Gửi lời mời"}
             </button>
           </>
         }
       >
         <form id="messenger-add-member-form" onSubmit={handleAddMember} className="space-y-3.5 text-xs">
-          <div>
-            <label className="text-xs font-medium text-slate-700">Họ và tên nhân viên</label>
-            <input
-              type="text"
-              required
-              placeholder="Ví dụ: Nguyễn Văn Bình"
-              value={newMemberName}
-              onChange={(e) => setNewMemberName(e.target.value)}
-              className="input-mobile-safe mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 outline-none focus:bg-white focus:border-black"
-            />
-          </div>
-
           <div>
             <label className="text-xs font-medium text-slate-700">Email công ty (Dùng để đăng nhập)</label>
             <input
@@ -499,7 +519,7 @@ export function MessengerPage() {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3">
             <div>
               <label className="text-xs font-medium text-slate-700">Vai trò</label>
               <select
@@ -511,24 +531,8 @@ export function MessengerPage() {
                 <option value="ADMIN">Quản trị viên (Admin)</option>
               </select>
             </div>
-            <div>
-              <label className="text-xs font-medium text-slate-700">Phòng ban</label>
-              <select
-                className="input-mobile-safe mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 outline-none focus:bg-white focus:border-black"
-              >
-                {departments?.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-500 border border-slate-100">
-            <IconLock className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-            <span>Mật khẩu khởi tạo mặc định: <strong className="text-slate-900 font-mono">password123</strong> (Nhân viên có thể đổi sau khi đăng nhập).</span>
-          </div>
         </form>
       </Modal>
 
@@ -536,9 +540,9 @@ export function MessengerPage() {
       <Modal
         open={showNewChannelModal}
         onClose={() => setShowNewChannelModal(false)}
-        size="sm"
-        title="Tạo kênh thảo luận mới"
-        description="Kênh thảo luận công khai cho phòng ban hoặc dự án toàn công ty."
+        size="md"
+        title="Tạo kênh mới"
+        description="Chỉ người được thêm mới thấy kênh."
         footer={
           <>
             <button
@@ -571,192 +575,17 @@ export function MessengerPage() {
               className="input-mobile-safe mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 outline-none focus:bg-white focus:border-black"
             />
           </div>
+          <div>
+            <p className="mb-1 text-xs font-medium text-slate-700">Thêm người</p>
+            <PeoplePicker
+              people={(members ?? []).filter((m) => m.user_id !== me?.id)}
+              deptOf={userDeptMap}
+              value={newChannelMembers}
+              onChange={setNewChannelMembers}
+            />
+          </div>
         </form>
       </Modal>
-    </div>
-  );
-}
-
-function ConversationView({
-  conv,
-  title,
-  nameOf,
-  userDeptMap,
-  meId,
-  onBack,
-}: {
-  conv: Conversation;
-  title: string;
-  nameOf: (id: string) => string;
-  userDeptMap: Map<string, string>;
-  meId: string;
-  onBack: () => void;
-}) {
-  const { data: messages, isLoading: messagesLoading } = useMessages(conv.id);
-  const send = useSendMessage(conv.id);
-  const markRead = useMarkRead(conv.id);
-  const react = useReact();
-  const [text, setText] = useState("");
-  const bottom = useRef<HTMLDivElement>(null);
-  const seenIds = useRef<Set<string>>(new Set());
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages?.length]);
-
-  useEffect(() => {
-    const last = messages?.[messages.length - 1];
-    if (last) markRead.mutate(last.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages?.length, conv.id]);
-
-  const isChannel = conv.type === "CHANNEL";
-
-  return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white">
-      {/* Top Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-2 sm:px-4">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Quay lại"
-            className="touch-target flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 md:hidden"
-          >
-            <IconChevronLeft className="h-5 w-5" />
-          </button>
-          <div
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-semibold ${
-              isChannel ? "bg-black text-white" : "bg-slate-200 text-slate-800"
-            }`}
-          >
-            {isChannel ? "#" : title.slice(0, 2).toUpperCase()}
-          </div>
-          <div className="flex flex-col min-w-0">
-            <span className="truncate text-xs font-bold text-slate-900">{title}</span>
-            <span className="truncate text-[10px] text-slate-400">
-              {isChannel ? "Kênh thảo luận công khai" : "Tin nhắn trực tiếp bảo mật"}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => navigate("/meetings")}
-            aria-label="Họp trực tuyến"
-            className="touch-target flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors motion-reduce:transition-none md:min-h-0 md:min-w-0"
-          >
-            <svg className="h-3.5 w-3.5 text-slate-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M15 10l5-3v10l-5-3" />
-              <rect width="15" height="12" x="2" y="6" rx="2" />
-            </svg>
-            <span className="hidden sm:inline">Họp trực tuyến</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Message List */}
-      <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50/50">
-        {messagesLoading &&
-          Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className={`flex ${i % 2 === 0 ? "justify-start" : "justify-end"}`}>
-              <div className="skeleton skeleton-card h-10 w-1/2 max-w-[70%]" />
-            </div>
-          ))}
-
-        {messages?.map((m) => {
-          const mine = m.sender_id === meId;
-          const senderName = nameOf(m.sender_id);
-          const senderDept = userDeptMap.get(m.sender_id);
-          const isNew = !seenIds.current.has(m.id);
-          seenIds.current.add(m.id);
-
-          return (
-            <div
-              key={m.id}
-              className={`flex gap-2.5 ${mine ? "justify-end" : "justify-start"} ${isNew ? "reveal-item" : ""}`}
-            >
-              {!mine && (
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-800 text-[10px] font-semibold text-white">
-                  {senderName.slice(0, 2).toUpperCase()}
-                </div>
-              )}
-
-              <div
-                className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-4 py-2.5 text-xs leading-relaxed shadow-2xs ${
-                  mine
-                    ? "bg-slate-950 text-white rounded-tr-xs"
-                    : "bg-white text-slate-900 border border-slate-200/90 rounded-tl-xs"
-                }`}
-              >
-                {!mine && (
-                  <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold text-slate-500">
-                    <span>{senderName}</span>
-                    {senderDept && <span className="font-normal text-slate-400">· {senderDept}</span>}
-                  </div>
-                )}
-                {m.deleted_at ? (
-                  <em className="text-[11px] opacity-60">Tin nhắn đã được thu hồi</em>
-                ) : (
-                  <span className="whitespace-pre-wrap break-words">{m.content}</span>
-                )}
-
-                {/* Reactions badge */}
-                <div className="mt-1.5 flex items-center gap-1 pt-0.5">
-                  {(m.reactions ?? []).length > 0 && (
-                    <span className="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px]">
-                      {Array.from(new Set((m.reactions ?? []).map((r) => r.emoji))).join(" ")}
-                    </span>
-                  )}
-                  {!mine && !m.deleted_at && (
-                    <button
-                      type="button"
-                      className="touch-target inline-flex items-center justify-center rounded opacity-40 hover:opacity-100 hover:bg-slate-100 transition-all motion-reduce:transition-none text-slate-700 md:min-h-0 md:min-w-0 md:p-1"
-                      title="Thích tin nhắn"
-                      aria-label="Thích tin nhắn"
-                      onClick={() => react.mutate({ messageId: m.id, emoji: "👍", add: true })}
-                    >
-                      <IconThumbUp className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-        <div ref={bottom} />
-      </div>
-
-      {/* Input Bar */}
-      <form
-        className="sticky bottom-0 z-10 flex shrink-0 items-center gap-2 border-t border-slate-200 bg-white p-2.5 sm:p-3 safe-bottom"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const v = text.trim();
-          if (!v) return;
-          setText("");
-          // Not sent: give the text back, unless the user is already writing something else.
-          send.mutate({ content: v }, { onError: () => setText((cur) => cur || v) });
-        }}
-      >
-        <div className="min-w-0 flex-1 text-xs">
-          <input
-            className="input-mobile-safe w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-slate-900 placeholder:text-slate-400 outline-none focus:border-black focus:bg-white transition-all motion-reduce:transition-none"
-            placeholder={isChannel ? `Gửi tin nhắn trong ${title}…` : `Nhắn tin cho ${title}…`}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={!text.trim()}
-          className="touch-target-row flex shrink-0 items-center justify-center rounded-xl bg-slate-950 px-4 text-xs font-semibold text-white transition-all motion-reduce:transition-none hover:bg-black disabled:opacity-30 active:scale-95 shadow-sm md:h-9 md:min-h-0"
-        >
-          Gửi
-        </button>
-      </form>
     </div>
   );
 }

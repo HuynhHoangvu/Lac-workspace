@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, animate, motion, useReducedMotion } from "framer-motion";
 import { IconBell, IconCheck, IconInbox, IconX } from "./Icons";
+import { confirmDialog } from "./confirm";
 
 /** House easing: cubic-bezier(.16, 1, .3, 1) */
 const MOTION_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
@@ -57,28 +58,53 @@ const DRAWER_POSITION_CLASS: Record<DrawerSide, string> = {
   bottom: "inset-x-0 bottom-0 w-full rounded-t-2xl border-t sm:rounded-t-none",
 };
 
+// Open overlays, last one on top. Only the top one listens to the keyboard.
+const overlays: symbol[] = [];
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 function useOverlayEffects(
   open: boolean,
   closeOnEscape: boolean,
   onClose: () => void,
 ) {
+  const panel = useRef<HTMLDivElement>(null);
+  const latest = useRef({ closeOnEscape, onClose });
+  latest.current = { closeOnEscape, onClose };
+
   useEffect(() => {
     if (!open) return;
+    const me = Symbol("overlay");
+    overlays.push(me);
+    const before = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    // A field with autoFocus has the cursor already. On phones do not open the keyboard unasked.
+    if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (overlays[overlays.length - 1] !== me) return;
+      if (e.key === "Escape" && latest.current.closeOnEscape) latest.current.onClose();
+      if (e.key !== "Tab" || !panel.current) return;
+      const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent);
+      if (!items.length) return e.preventDefault();
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const edge = e.shiftKey ? at <= 0 : at === -1 || at === items.length - 1;
+      if (!edge) return;
+      e.preventDefault();
+      items[e.shiftKey ? items.length - 1 : 0].focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
     return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      overlays.splice(overlays.indexOf(me), 1);
       document.body.style.overflow = prevOverflow;
+      before?.focus?.({ preventScroll: true });
     };
   }, [open]);
 
-  useEffect(() => {
-    if (!open || !closeOnEscape) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, closeOnEscape, onClose]);
+  return panel;
 }
 
 function OverlayHeader({
@@ -155,7 +181,18 @@ export function Modal({
 }: ModalProps) {
   const reduced = useReducedMotion() ?? false;
   const isMobile = useMediaQuery("(max-width: 639px)");
-  useOverlayEffects(open, closeOnEscape, onClose);
+  const [typed, setTyped] = useState(false);
+  useEffect(() => setTyped(false), [open]);
+  // Leaving by accident (backdrop, Esc, X) must not throw away what was typed.
+  const dismiss = async () => {
+    if (
+      typed &&
+      !(await confirmDialog({ title: "Bỏ nội dung đang nhập?", body: "Những gì bạn vừa nhập chưa được lưu.", confirmLabel: "Bỏ nội dung", danger: true }))
+    )
+      return;
+    onClose();
+  };
+  const panel = useOverlayEffects(open, closeOnEscape, dismiss);
 
   if (typeof document === "undefined") return null;
 
@@ -194,7 +231,7 @@ export function Modal({
         >
           <motion.div
             aria-hidden="true"
-            onClick={closeOnBackdrop ? onClose : undefined}
+            onClick={closeOnBackdrop ? dismiss : undefined}
             initial={reduced ? { opacity: 1 } : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0 }}
@@ -206,6 +243,12 @@ export function Modal({
           />
 
           <motion.div
+            ref={panel}
+            tabIndex={-1}
+            onInput={(e) => {
+              // Search boxes inside a dialog are not content.
+              if ((e.target as HTMLInputElement).type !== "search") setTyped(true);
+            }}
             initial={panelInitial}
             animate={panelAnimate}
             exit={panelExit}
@@ -213,7 +256,7 @@ export function Modal({
               duration: reduced ? 0 : isMobile ? 0.28 : 0.26,
               ease: MOTION_EASE,
             }}
-            className={`relative z-10 flex max-h-[90dvh] w-full ${MODAL_SIZE_CLASS[size]} flex-col overflow-hidden rounded-t-2xl rounded-b-none border border-b-0 border-black/10 bg-white text-black shadow-2xl sm:rounded-2xl sm:border-b ${className}`}
+            className={`relative z-10 flex outline-none max-h-[90dvh] w-full ${MODAL_SIZE_CLASS[size]} flex-col overflow-hidden rounded-t-2xl rounded-b-none border border-b-0 border-black/10 bg-white text-black shadow-2xl sm:rounded-2xl sm:border-b ${className}`}
           >
             {/* Mobile bottom-sheet drag handle */}
             <div
@@ -226,7 +269,7 @@ export function Modal({
               title={title}
               description={description}
               showCloseButton={showCloseButton}
-              onClose={onClose}
+              onClose={dismiss}
             />
             {children && (
               <div
@@ -302,7 +345,7 @@ export function Drawer({
   className = "",
 }: DrawerProps) {
   const reduced = useReducedMotion() ?? false;
-  useOverlayEffects(open, closeOnEscape, onClose);
+  const panel = useOverlayEffects(open, closeOnEscape, onClose);
 
   if (typeof document === "undefined") return null;
 
@@ -330,6 +373,8 @@ export function Drawer({
           />
 
           <motion.aside
+            ref={panel}
+            tabIndex={-1}
             initial={reduced ? { opacity: 1 } : { ...hiddenOffset, opacity: 0.9 }}
             animate={{ x: 0, y: 0, opacity: 1 }}
             exit={
@@ -345,7 +390,7 @@ export function Drawer({
               duration: reduced ? 0 : 0.3,
               ease: MOTION_EASE,
             }}
-            className={`fixed z-10 flex flex-col overflow-hidden border-black/10 bg-white text-black shadow-2xl ${
+            className={`fixed z-10 flex flex-col outline-none overflow-hidden border-black/10 bg-white text-black shadow-2xl ${
               side !== "bottom" ? "pt-[env(safe-area-inset-top,0px)]" : ""
             } ${DRAWER_POSITION_CLASS[side]} ${DRAWER_SIZE_CLASS[side][size]} ${className}`}
           >

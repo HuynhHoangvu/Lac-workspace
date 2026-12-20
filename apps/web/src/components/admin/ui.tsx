@@ -1,7 +1,8 @@
+import { confirmDialog } from "../confirm";
 // Shared building blocks for the Admin Console pages: page header, section
 // card, badges, toggle, stat tile, tabs and a promise-based confirm dialog.
 
-import { useCallback, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
 import { ApiError } from "../../lib/api";
 
 export const errMsg = (e: unknown) =>
@@ -191,40 +192,8 @@ export function SkeletonRows({ n = 4 }: { n?: number }) {
   );
 }
 
-type ConfirmOpts = { title: string; body?: string; confirmLabel?: string; danger?: boolean };
-
-/** Promise-based confirm dialog: `if (await confirm({...})) doIt()`. Render `dialog`. */
-export function useConfirm() {
-  const [state, setState] = useState<(ConfirmOpts & { resolve: (v: boolean) => void }) | null>(null);
-  const confirm = useCallback(
-    (opts: ConfirmOpts) => new Promise<boolean>((resolve) => setState({ ...opts, resolve })),
-    [],
-  );
-  const close = (v: boolean) => {
-    state?.resolve(v);
-    setState(null);
-  };
-  const dialog = state ? (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onClick={() => close(false)}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="reveal safe-bottom w-full max-w-sm rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 className="text-sm font-semibold text-slate-900">{state.title}</h3>
-        {state.body && <p className="mt-1.5 text-xs leading-relaxed text-slate-500">{state.body}</p>}
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button onClick={() => close(false)}>Huỷ</Button>
-          <Button variant={state.danger ? "danger" : "primary"} onClick={() => close(true)} autoFocus>
-            {state.confirmLabel ?? "Xác nhận"}
-          </Button>
-        </div>
-      </div>
-    </div>
-  ) : null;
-  return { confirm, dialog };
-}
+/** The app-wide confirm dialog. `dialog` is kept for pages that still render it. */
+export const useConfirm = () => ({ confirm: confirmDialog, dialog: null });
 
 export const roleLabel: Record<string, string> = {
   OWNER: "Chủ sở hữu",

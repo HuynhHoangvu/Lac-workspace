@@ -7,6 +7,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -71,7 +72,7 @@ func (s *Service) CreateDirect(ctx context.Context, otherUserID string) (Convers
 		}
 		return Conversation{}, apperr.Internal.WithCause(err)
 	}
-	s.hub.attachToConversation(created.ID, members)
+	s.membersChanged(ctx, created.ID, members, nil)
 	return created, nil
 }
 
@@ -104,7 +105,7 @@ func (s *Service) CreateGroup(ctx context.Context, typ, title string, memberIDs 
 	if err != nil {
 		return Conversation{}, apperr.Internal.WithCause(err)
 	}
-	s.hub.attachToConversation(created.ID, list)
+	s.membersChanged(ctx, created.ID, list, nil)
 	return created, nil
 }
 
@@ -129,6 +130,7 @@ type SendInput struct {
 	ParentID *string
 	FileIDs  []string
 	ClientID string // optional idempotency key chosen by the client
+	Mentions []string // user ids; people outside the conversation are ignored
 }
 
 func (s *Service) ListMessages(ctx context.Context, convID, before string, limit int) ([]Message, error) {
@@ -168,7 +170,12 @@ func (s *Service) SendMessage(ctx context.Context, convID string, in SendInput) 
 		}
 	}
 
+	var meta []byte
+	if len(in.Mentions) > 0 {
+		meta, _ = json.Marshal(map[string]any{"mentions": in.Mentions})
+	}
 	m := Message{
+		Metadata:       meta,
 		ConversationID: convID,
 		TenantID:       reqctx.TenantID(ctx),
 		SenderID:       reqctx.UserID(ctx),
@@ -212,7 +219,7 @@ func (s *Service) EditMessage(ctx context.Context, msgID, content string) (Messa
 	if _, err := s.assertMember(ctx, m.ConversationID); err != nil {
 		return Message{}, err
 	}
-	if m.SenderID != reqctx.UserID(ctx) {
+	if m.SenderID != reqctx.UserID(ctx) || m.Type == "SYSTEM" {
 		return Message{}, apperr.Forbidden
 	}
 	if strings.TrimSpace(content) == "" {
@@ -241,7 +248,7 @@ func (s *Service) DeleteMessage(ctx context.Context, msgID string) error {
 	if err != nil {
 		return err
 	}
-	if m.SenderID != reqctx.UserID(ctx) && role != "admin" {
+	if m.Type == "SYSTEM" || (m.SenderID != reqctx.UserID(ctx) && role != "admin") {
 		return apperr.Forbidden
 	}
 	if err := s.store.softDeleteMessage(ctx, msgID); err != nil {

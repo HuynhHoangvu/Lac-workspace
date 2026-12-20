@@ -7,6 +7,8 @@ import (
 	"sync"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/lark-platform/api/shared/reqctx"
 )
 
 // redisChannel carries every chat push across API instances. Each instance
@@ -16,7 +18,7 @@ const redisChannel = "chat:push"
 
 // Envelope is what the client receives on the websocket.
 type Envelope struct {
-	Type           string `json:"type"` // message.created | message.updated | message.deleted | reaction | typing | read
+	Type           string `json:"type"` // message.created | message.updated | message.deleted | reaction | typing | read | members.changed
 	ConversationID string `json:"conversation_id"`
 	TenantID       string `json:"tenant_id"`
 	Data           any    `json:"data,omitempty"`
@@ -37,10 +39,11 @@ type Hub struct {
 	mu  sync.RWMutex
 	// byConv indexes live connections by conversation for O(members) fanout.
 	byConv map[string]map[*conn]struct{}
+	byUser map[string]map[*conn]struct{}
 }
 
 func NewHub(rdb *redis.Client) *Hub {
-	return &Hub{rdb: rdb, byConv: map[string]map[*conn]struct{}{}}
+	return &Hub{rdb: rdb, byConv: map[string]map[*conn]struct{}{}, byUser: map[string]map[*conn]struct{}{}}
 }
 
 // Run subscribes to Redis and routes incoming envelopes to local connections
@@ -60,6 +63,17 @@ func (h *Hub) Run(ctx context.Context) {
 			var e Envelope
 			if err := json.Unmarshal([]byte(msg.Payload), &e); err != nil {
 				slog.Error("chat: bad envelope", "err", err)
+				continue
+			}
+			if e.Type == membersChangedType {
+				// Data arrives as a generic map: read it again with its real type.
+				var full struct {
+					Data memberChange `json:"data"`
+				}
+				_ = json.Unmarshal([]byte(msg.Payload), &full)
+				h.attach(e.ConversationID, full.Data.Added)
+				h.routeLocal(e) // before detaching, so a removed person's app hears about it
+				h.detach(e.ConversationID, full.Data.Removed)
 				continue
 			}
 			h.routeLocal(e)
@@ -103,6 +117,10 @@ func (h *Hub) routeLocal(e Envelope) {
 func (h *Hub) add(c *conn, convIDs []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.byUser[c.userID] == nil {
+		h.byUser[c.userID] = map[*conn]struct{}{}
+	}
+	h.byUser[c.userID][c] = struct{}{}
 	for _, id := range convIDs {
 		c.convs[id] = struct{}{}
 		if h.byConv[id] == nil {
@@ -115,6 +133,12 @@ func (h *Hub) add(c *conn, convIDs []string) {
 func (h *Hub) remove(c *conn) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if set := h.byUser[c.userID]; set != nil {
+		delete(set, c)
+		if len(set) == 0 {
+			delete(h.byUser, c.userID)
+		}
+	}
 	for id := range c.convs {
 		if set := h.byConv[id]; set != nil {
 			delete(set, c)
@@ -125,25 +149,46 @@ func (h *Hub) remove(c *conn) {
 	}
 }
 
-// attachToConversation wires already-connected members into a newly created
-// conversation so they receive its events without reconnecting.
-func (h *Hub) attachToConversation(convID string, memberIDs []string) {
-	want := map[string]struct{}{}
-	for _, m := range memberIDs {
-		want[m] = struct{}{}
-	}
+// membersChanged tells every API instance to route (or stop routing) a conversation to people who
+// are already connected, and tells the members' apps to reload their list.
+func (s *Service) membersChanged(ctx context.Context, convID string, added, removed []string) {
+	s.hub.Publish(ctx, Envelope{
+		Type: membersChangedType, ConversationID: convID, TenantID: reqctx.TenantID(ctx),
+		Data: memberChange{Added: added, Removed: removed},
+	})
+}
+
+const membersChangedType = "members.changed"
+
+type memberChange struct {
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
+}
+
+func (h *Hub) attach(convID string, userIDs []string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, set := range h.byConv {
-		for c := range set {
-			if _, ok := want[c.userID]; !ok {
-				continue
-			}
+	for _, uid := range userIDs {
+		for c := range h.byUser[uid] {
 			c.convs[convID] = struct{}{}
 			if h.byConv[convID] == nil {
 				h.byConv[convID] = map[*conn]struct{}{}
 			}
 			h.byConv[convID][c] = struct{}{}
 		}
+	}
+}
+
+func (h *Hub) detach(convID string, userIDs []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, uid := range userIDs {
+		for c := range h.byUser[uid] {
+			delete(c.convs, convID)
+			delete(h.byConv[convID], c)
+		}
+	}
+	if len(h.byConv[convID]) == 0 {
+		delete(h.byConv, convID)
 	}
 }

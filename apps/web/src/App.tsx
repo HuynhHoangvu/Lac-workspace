@@ -32,6 +32,7 @@ const DrivePage = lazy(() => import("./pages/DrivePage").then((m) => ({ default:
 const WorkplacePage = lazy(() => import("./pages/WorkplacePage").then((m) => ({ default: m.WorkplacePage })));
 const AttendanceZonesPage = lazy(() => import("./pages/admin/AttendanceZonesPage").then((m) => ({ default: m.AttendanceZonesPage })));
 import { Toaster } from "sonner";
+import { ConfirmHost } from "./components/confirm";
 import { ToastProvider } from "./components/motion";
 const AccountPage = lazy(() => import("./pages/AccountPage").then((m) => ({ default: m.AccountPage })));
 import { useFeatures, type ProductKey } from "./lib/admin";
@@ -102,6 +103,7 @@ export function App() {
     <MotionConfig reducedMotion="user">
       <ToastProvider>
         <AuthProvider>
+          <ConfirmHost />
           <Toaster position="top-center" toastOptions={{ style: { background: "#000", color: "#fff", border: "none" } }} />
       <Suspense fallback={<Splash />}>
       <Routes>

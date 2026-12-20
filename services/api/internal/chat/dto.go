@@ -13,18 +13,21 @@ type ConversationDTO struct {
 	UnreadCount   int        `json:"unread_count"`
 	LastMessageAt *time.Time `json:"last_message_at"`
 	CreatedAt     time.Time  `json:"created_at"`
+	CreatedBy     string     `json:"created_by"`
+	Preview       string     `json:"last_message,omitempty"`
+	PreviewBy     string     `json:"last_message_by,omitempty"`
 }
 
 func toConversationDTO(c Conversation) ConversationDTO {
 	return ConversationDTO{
 		ID: c.ID, Type: c.Type, Title: c.Title, MemberIDs: c.MemberIDs,
-		LastMessageAt: c.LastMessageAt, CreatedAt: c.CreatedAt,
+		LastMessageAt: c.LastMessageAt, CreatedAt: c.CreatedAt, CreatedBy: c.CreatedBy,
 	}
 }
 
 func toConversationView(v ConversationView) ConversationDTO {
 	d := toConversationDTO(v.Conversation)
-	d.UnreadCount = v.UnreadCount
+	d.UnreadCount, d.Preview, d.PreviewBy = v.UnreadCount, v.Preview, v.PreviewBy
 	return d
 }
 

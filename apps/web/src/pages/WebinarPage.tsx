@@ -1,3 +1,5 @@
+import { confirmDialog } from "../components/confirm";
+import { toast } from "sonner";
 import { useState, useId } from "react";
 import { MotionConfig, motion } from "framer-motion";
 import {
@@ -267,8 +269,8 @@ export function WebinarPage() {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          if (confirm(`Xoá hội thảo "${w.title}"?`)) {
+                        onClick={async () => {
+                          if (await confirmDialog({ title: `Xoá hội thảo "${w.title}"?`, confirmLabel: "Xoá", danger: true })) {
                             deleteWebinar.mutate(w.id);
                           }
                         }}
@@ -949,7 +951,7 @@ function RegisterWebinarModal({
       },
       {
         onSuccess: () => {
-          alert("Đăng ký thành công! Bạn sẽ nhận được thông báo khi buổi hội thảo bắt đầu.");
+          toast.success("Đã đăng ký hội thảo");
           onClose();
         },
       }

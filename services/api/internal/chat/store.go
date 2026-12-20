@@ -28,6 +28,8 @@ type Conversation struct {
 type ConversationView struct {
 	Conversation
 	UnreadCount int
+	Preview     string // start of the newest message
+	PreviewBy   string
 }
 
 type Message struct {
@@ -131,24 +133,6 @@ func (s *store) memberRole(ctx context.Context, convID, userID string) (string, 
 	return role, err
 }
 
-func (s *store) memberIDs(ctx context.Context, convID string) ([]string, error) {
-	rows, err := s.db.Query(ctx,
-		`SELECT user_id FROM conversation_members WHERE conversation_id = $1`, convID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var u string
-		if err := rows.Scan(&u); err != nil {
-			return nil, err
-		}
-		out = append(out, u)
-	}
-	return out, rows.Err()
-}
-
 // conversationIDsForUser lists every conversation the user belongs to (for the
 // websocket hub to know what to route).
 func (s *store) conversationIDsForUser(ctx context.Context, userID string) ([]string, error) {
@@ -174,10 +158,16 @@ func (s *store) listConversations(ctx context.Context, tenantID, userID string) 
 	  SELECT c.id, c.tenant_id, c.type, c.title, c.created_by, c.last_message_at, c.created_at,
 	         (SELECT count(*) FROM messages m
 	          WHERE m.conversation_id = c.id
-	            AND m.deleted_at IS NULL
-	            AND (cm.last_read_message_id IS NULL OR m.id > cm.last_read_message_id)) AS unread
+	            AND m.deleted_at IS NULL AND m.sender_id <> $2
+	            AND (cm.last_read_message_id IS NULL OR m.id > cm.last_read_message_id)) AS unread,
+	         ARRAY(SELECT user_id FROM conversation_members x WHERE x.conversation_id = c.id),
+	         CASE WHEN lm.content = '' THEN 'Đã gửi tệp đính kèm' ELSE COALESCE(left(lm.content, 120), '') END,
+	         CASE WHEN lm.type = 'SYSTEM' THEN '' ELSE COALESCE(lm.sender_id, '') END
 	  FROM conversations c
 	  JOIN conversation_members cm ON cm.conversation_id = c.id AND cm.user_id = $2
+	  LEFT JOIN LATERAL (SELECT content, sender_id, type FROM messages m
+	                     WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+	                     ORDER BY m.id DESC LIMIT 1) lm ON true
 	  WHERE c.tenant_id = $1
 	  ORDER BY c.last_message_at DESC NULLS LAST, c.created_at DESC`
 	rows, err := s.db.Query(ctx, q, tenantID, userID)
@@ -189,22 +179,13 @@ func (s *store) listConversations(ctx context.Context, tenantID, userID string) 
 	for rows.Next() {
 		var v ConversationView
 		if err := rows.Scan(&v.ID, &v.TenantID, &v.Type, &v.Title, &v.CreatedBy,
-			&v.LastMessageAt, &v.CreatedAt, &v.UnreadCount); err != nil {
+			&v.LastMessageAt, &v.CreatedAt, &v.UnreadCount,
+			&v.MemberIDs, &v.Preview, &v.PreviewBy); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for i := range out {
-		ids, err := s.memberIDs(ctx, out[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		out[i].MemberIDs = ids
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // ── messages ──────────────────────────────────────────────────────────────
@@ -278,17 +259,8 @@ func (s *store) listMessages(ctx context.Context, convID string, before string, 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []Message
-	for rows.Next() {
-		var m Message
-		if err := rows.Scan(&m.ID, &m.ConversationID, &m.TenantID, &m.SenderID, &m.ParentID,
-			&m.Type, &m.Content, &m.Metadata, &m.EditedAt, &m.DeletedAt, &m.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	if err := rows.Err(); err != nil {
+	out, err := collectMessages(rows)
+	if err != nil {
 		return nil, err
 	}
 	return s.hydrate(ctx, out)
@@ -296,38 +268,33 @@ func (s *store) listMessages(ctx context.Context, convID string, before string, 
 
 // hydrate attaches file ids and reactions to a batch of messages.
 func (s *store) hydrate(ctx context.Context, msgs []Message) ([]Message, error) {
-	for i := range msgs {
-		ar, err := s.db.Query(ctx,
-			`SELECT file_id FROM message_attachments WHERE message_id = $1`, msgs[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		for ar.Next() {
-			var f string
-			if err := ar.Scan(&f); err != nil {
-				ar.Close()
-				return nil, err
-			}
-			msgs[i].Attachments = append(msgs[i].Attachments, f)
-		}
-		ar.Close()
-
-		rr, err := s.db.Query(ctx,
-			`SELECT emoji, user_id FROM message_reactions WHERE message_id = $1`, msgs[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		for rr.Next() {
-			var re Reaction
-			if err := rr.Scan(&re.Emoji, &re.UserID); err != nil {
-				rr.Close()
-				return nil, err
-			}
-			msgs[i].Reactions = append(msgs[i].Reactions, re)
-		}
-		rr.Close()
+	ids, at := make([]string, len(msgs)), make(map[string]int, len(msgs))
+	for i, m := range msgs {
+		ids[i], at[m.ID] = m.ID, i
 	}
-	return msgs, nil
+	var msgID, a, b string
+	rows, err := s.db.Query(ctx, `SELECT message_id, file_id FROM message_attachments WHERE message_id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := pgx.ForEachRow(rows, []any{&msgID, &a}, func() error {
+		m := &msgs[at[msgID]]
+		m.Attachments = append(m.Attachments, a)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	rows, err = s.db.Query(ctx,
+		`SELECT message_id, emoji, user_id FROM message_reactions WHERE message_id = ANY($1) ORDER BY created_at, user_id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	_, err = pgx.ForEachRow(rows, []any{&msgID, &a, &b}, func() error {
+		m := &msgs[at[msgID]]
+		m.Reactions = append(m.Reactions, Reaction{Emoji: a, UserID: b})
+		return nil
+	})
+	return msgs, err
 }
 
 func (s *store) getMessage(ctx context.Context, tenantID, msgID string) (Message, error) {
@@ -402,5 +369,10 @@ func (s *store) setLastRead(ctx context.Context, convID, userID, msgID string) e
 		// for the not-a-member case the caller has already checked membership.
 		return nil
 	}
-	return nil
+	// Reading the chat also clears its entries in the bell.
+	_, err = s.db.Exec(ctx,
+		`UPDATE notifications SET read_at = now()
+		 WHERE user_id = $2 AND read_at IS NULL AND resource_type = 'message'
+		   AND resource_id <= $3 AND data->>'conversation_id' = $1`, convID, userID, msgID)
+	return err
 }

@@ -1,3 +1,4 @@
+import { confirmDialog } from "../components/confirm";
 import { useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { toast } from "sonner";
@@ -508,9 +509,9 @@ export function DrivePage() {
                       type="button"
                       title="Xoá thư mục"
                       aria-label="Xoá thư mục"
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        if (window.confirm(`Xoá thư mục "${fl.name}" và toàn bộ tệp bên trong?`)) {
+                        if (await confirmDialog({ title: `Xoá thư mục "${fl.name}"?`, body: "Mọi tệp và thư mục bên trong cũng bị xoá.", confirmLabel: "Xoá", danger: true })) {
                           deleteFolder.mutate(fl.id, {
                             onSuccess: () => toast.success("Đã xoá thư mục"),
                             onError: (err) => toast.error(err instanceof Error ? err.message : "Xoá thất bại"),
@@ -586,8 +587,8 @@ export function DrivePage() {
                           </button>
                         )}
                         <button
-                          onClick={() => {
-                            if (window.confirm(`Xoá tệp "${f.filename}"?`)) {
+                          onClick={async () => {
+                            if (await confirmDialog({ title: `Xoá tệp "${f.filename}"?`, confirmLabel: "Xoá", danger: true })) {
                               deleteFile.mutate(f.id, {
                                 onSuccess: () => toast.success("Đã xoá tệp"),
                                 onError: (err) => toast.error(err instanceof Error ? err.message : "Xoá thất bại"),
@@ -644,8 +645,8 @@ export function DrivePage() {
                           <IconEdit className="h-4 w-4" />
                         </button>
                         <button
-                          onClick={() => {
-                            if (window.confirm(`Xoá tệp "${f.filename}"?`)) {
+                          onClick={async () => {
+                            if (await confirmDialog({ title: `Xoá tệp "${f.filename}"?`, confirmLabel: "Xoá", danger: true })) {
                               deleteFile.mutate(f.id, { onSuccess: () => toast.success("Đã xoá tệp") });
                             }
                           }}

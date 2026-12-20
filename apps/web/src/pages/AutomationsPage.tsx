@@ -1,3 +1,4 @@
+import { confirmDialog } from "../components/confirm";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "../lib/api";
@@ -136,9 +137,9 @@ export function AutomationsPage() {
                 className={`touch-target md:min-h-0 md:min-w-0 ml-1 inline-flex shrink-0 items-center justify-center rounded p-1 text-xs opacity-100 transition-opacity hover:bg-slate-200/50 md:opacity-0 md:group-hover:opacity-100 ${
                   a.id === sel ? "text-white/80 hover:text-white" : "text-slate-400 hover:text-black"
                 }`}
-                onClick={(e) => {
+                onClick={async (e) => {
                   e.stopPropagation();
-                  if (confirm(`Xoá quy trình "${a.name}"?`)) {
+                  if (await confirmDialog({ title: `Xoá quy trình "${a.name}"?`, confirmLabel: "Xoá", danger: true })) {
                     del.mutate(a.id, {
                       onSuccess: () => {
                         toast.success("Đã xoá quy trình");

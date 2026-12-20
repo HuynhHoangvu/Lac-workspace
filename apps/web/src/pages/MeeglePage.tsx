@@ -1,3 +1,5 @@
+import { confirmDialog } from "../components/confirm";
+import { toast } from "sonner";
 import { useState, useId } from "react";
 import { MotionConfig, motion } from "framer-motion";
 import {
@@ -198,8 +200,8 @@ export function MeeglePage() {
               <span className="text-xs text-slate-500">Chủ nhiệm: <strong className="text-slate-800">{currentProject.owner_name}</strong></span>
               <button
                 type="button"
-                onClick={() => {
-                  if (confirm(`Bạn có chắc muốn xoá dự án "${currentProject.name}"?`)) {
+                onClick={async () => {
+                  if (await confirmDialog({ title: `Xoá dự án "${currentProject.name}"?`, confirmLabel: "Xoá", danger: true })) {
                     deleteProject.mutate(currentProject.id);
                   }
                 }}
@@ -494,7 +496,7 @@ function TaskDetailModal({
       const res = await uploadFile(file);
       setAttachments((prev) => [...prev, res.id]);
     } catch (err) {
-      alert("Không thể tải lên tệp: " + (err instanceof Error ? err.message : String(err)));
+      toast.error("Không thể tải lên tệp: " + (err instanceof Error ? err.message : String(err)));
     } finally {
       setIsUploading(false);
     }
@@ -524,8 +526,8 @@ function TaskDetailModal({
         <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
           <button
             type="button"
-            onClick={() => {
-              if (confirm("Bạn có chắc chắn muốn xoá nhiệm vụ này?")) {
+            onClick={async () => {
+              if (await confirmDialog({ title: "Xoá nhiệm vụ này?", confirmLabel: "Xoá", danger: true })) {
                 deleteTask.mutate({ taskId: task.id, projectId });
                 onClose();
               }

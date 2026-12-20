@@ -1,3 +1,4 @@
+import { confirmDialog } from "../components/confirm";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
 import {
@@ -56,7 +57,7 @@ export function FormsPage() {
   }, [forms, searchQuery]);
 
   const handleDelete = async (id: string, title: string) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa biểu mẫu "${title}"?`)) return;
+    if (!(await confirmDialog({ title: `Xoá biểu mẫu "${title}"?`, confirmLabel: "Xoá", danger: true }))) return;
     try {
       await deleteMutation.mutateAsync(id);
       toast.success("Đã xóa biểu mẫu thành công.");

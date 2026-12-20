@@ -1,3 +1,4 @@
+import { confirmDialog } from "../components/confirm";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -301,13 +302,13 @@ export function OkrPage() {
                   onAddKR={() => setShowCreateKRForObj(obj)}
                   onCheckin={(kr) => setShowCheckinForKR(kr)}
                   onHistory={(kr) => setShowHistoryForKR(kr)}
-                  onDelete={() => {
-                    if (confirm(`Bạn có chắc muốn xoá mục tiêu "${obj.title}"?`)) {
+                  onDelete={async () => {
+                    if (await confirmDialog({ title: `Xoá mục tiêu "${obj.title}"?`, confirmLabel: "Xoá", danger: true })) {
                       void deleteObj.mutateAsync(obj.id);
                     }
                   }}
-                  onDeleteKR={(krId) => {
-                    if (confirm("Bạn có chắc muốn xoá kết quả then chốt này?")) {
+                  onDeleteKR={async (krId) => {
+                    if (await confirmDialog({ title: "Xoá kết quả then chốt này?", confirmLabel: "Xoá", danger: true })) {
                       void deleteKR.mutateAsync(krId);
                     }
                   }}

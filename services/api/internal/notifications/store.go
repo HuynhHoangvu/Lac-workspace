@@ -29,6 +29,9 @@ type Notification struct {
 }
 
 type messageRecipient struct {
+	Mentioned      bool
+	Sender         string
+	Channel        string
 	UserID         string
 	ConversationID string
 	Body           string
@@ -57,12 +60,16 @@ type PushDevice struct {
 
 func (s *store) messageRecipients(ctx context.Context, tenantID, messageID, actorID string) ([]messageRecipient, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT cm.user_id, m.conversation_id, left(m.content, 240)
+		SELECT cm.user_id, m.conversation_id, left(m.content, 240),
+		       COALESCE(m.metadata->'mentions' ? cm.user_id, false), u.display_name, COALESCE(c.title, '')
 		FROM messages m
 		JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.tenant_id=m.tenant_id
+		JOIN users u ON u.id=m.sender_id
+		JOIN conversations c ON c.id=m.conversation_id
 		LEFT JOIN notification_preferences np ON np.tenant_id=cm.tenant_id AND np.user_id=cm.user_id
-		WHERE m.id=$1 AND m.tenant_id=$2 AND cm.user_id<>$3 AND cm.muted=false
-		  AND COALESCE(np.in_app_messages, true)=true`, messageID, tenantID, actorID)
+		WHERE m.id=$1 AND m.tenant_id=$2 AND cm.user_id<>$3
+		  AND COALESCE(cm.last_read_message_id, '') < m.id
+		  AND (COALESCE(m.metadata->'mentions' ? cm.user_id, false) OR (cm.muted=false AND COALESCE(np.in_app_messages, true)))`, messageID, tenantID, actorID)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +77,7 @@ func (s *store) messageRecipients(ctx context.Context, tenantID, messageID, acto
 	out := []messageRecipient{}
 	for rows.Next() {
 		var r messageRecipient
-		if err := rows.Scan(&r.UserID, &r.ConversationID, &r.Body); err != nil {
+		if err := rows.Scan(&r.UserID, &r.ConversationID, &r.Body, &r.Mentioned, &r.Sender, &r.Channel); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -78,6 +85,8 @@ func (s *store) messageRecipients(ctx context.Context, tenantID, messageID, acto
 	return out, rows.Err()
 }
 
+// One bell entry per conversation, moved to the top by each new message: a busy
+// channel must not bury leave requests and invitations. Mentions stay separate.
 func (s *store) createMessageNotifications(ctx context.Context, tenantID, eventID, messageID, actorID string) error {
 	recipients, err := s.messageRecipients(ctx, tenantID, messageID, actorID)
 	if err != nil {
@@ -90,11 +99,24 @@ func (s *store) createMessageNotifications(ctx context.Context, tenantID, eventI
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, r := range recipients {
 		data, _ := json.Marshal(map[string]string{"conversation_id": r.ConversationID})
+		key, title := "conv:"+r.ConversationID, r.Sender
+		if r.Channel != "" {
+			title += " trong " + r.Channel
+		}
+		if r.Mentioned {
+			key, title = eventID, r.Sender+" nhắc đến bạn"
+		}
+		if r.Body == "" {
+			r.Body = "Đã gửi tệp đính kèm"
+		}
 		_, err = tx.Exec(ctx, `
 			INSERT INTO notifications
 				(id, tenant_id, user_id, event_id, type, title, body, resource_type, resource_id, data)
-			VALUES ($1,$2,$3,$4,'message.created','Tin nhắn mới',$5,'message',$6,$7)
-			ON CONFLICT (user_id, event_id) DO NOTHING`, id.Prefixed("ntf"), tenantID, r.UserID, eventID, r.Body, messageID, data)
+			VALUES ($1,$2,$3,$4,'message.created',$8,$5,'message',$6,$7)
+			ON CONFLICT (user_id, event_id) DO UPDATE
+				SET id=EXCLUDED.id, title=EXCLUDED.title, body=EXCLUDED.body, resource_id=EXCLUDED.resource_id,
+				    read_at=NULL, created_at=now()
+				WHERE notifications.resource_id < EXCLUDED.resource_id`, id.Prefixed("ntf"), tenantID, r.UserID, key, r.Body, messageID, data, title)
 		if err != nil {
 			return err
 		}

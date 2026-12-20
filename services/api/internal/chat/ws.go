@@ -60,9 +60,11 @@ func (s *Service) serveWS(w http.ResponseWriter, r *http.Request, allowedOrigins
 		send:     make(chan []byte, wsSendBuffer),
 		convs:    map[string]struct{}{},
 	}
-	if ids, err := s.conversationIDsForUser(ctx, cn.userID); err == nil {
-		s.hub.add(cn, ids)
+	ids, err := s.conversationIDsForUser(ctx, cn.userID)
+	if err != nil {
+		slog.ErrorContext(ctx, "chat: load conversations for socket", "err", err)
 	}
+	s.hub.add(cn, ids)
 	defer s.hub.remove(cn)
 
 	// Writer + pinger.

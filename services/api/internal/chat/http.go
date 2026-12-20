@@ -24,6 +24,7 @@ type sendMsgReq struct {
 	ParentMessageID *string  `json:"parent_message_id" validate:"omitempty"`
 	FileIDs         []string `json:"file_ids" validate:"omitempty,dive,required"`
 	ClientID        string   `json:"client_id" validate:"omitempty,max=64"`
+	Mentions        []string `json:"mentions" validate:"omitempty,max=50,dive,required"`
 }
 
 type editMsgReq struct {
@@ -99,7 +100,7 @@ func (h *handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	m, err := h.svc.SendMessage(r.Context(), chi.URLParam(r, "convID"), SendInput{
 		Content: in.Content, Type: in.Type, ParentID: in.ParentMessageID, FileIDs: in.FileIDs,
-		ClientID: in.ClientID,
+		ClientID: in.ClientID, Mentions: in.Mentions,
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)
@@ -183,10 +184,13 @@ func (h *handler) routes(r chi.Router) {
 		cr.Post("/", h.createConversation)
 		cr.Get("/{convID}/messages", h.listMessages)
 		cr.Post("/{convID}/messages", h.sendMessage)
+		cr.Post("/{convID}/members", h.addMembers)
+		cr.Delete("/{convID}/members/{userID}", h.removeMember)
 		cr.Post("/{convID}/read", h.markRead)
 		cr.Post("/{convID}/typing", h.typing)
 	})
 	r.Route("/messages", func(mr chi.Router) {
+		mr.Get("/search", h.searchMessages)
 		mr.Patch("/{msgID}", h.editMessage)
 		mr.Delete("/{msgID}", h.deleteMessage)
 		mr.Post("/{msgID}/reactions", h.addReaction)

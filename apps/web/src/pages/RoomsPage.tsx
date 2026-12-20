@@ -1,3 +1,5 @@
+import { confirmDialog } from "../components/confirm";
+import { toast } from "sonner";
 import { useState, useId } from "react";
 import { MotionConfig, motion } from "framer-motion";
 import {
@@ -225,8 +227,8 @@ export function RoomsPage() {
 
                     <button
                       type="button"
-                      onClick={() => {
-                        if (confirm(`Xoá phòng "${room.name}"?`)) {
+                      onClick={async () => {
+                        if (await confirmDialog({ title: `Xoá phòng "${room.name}"?`, confirmLabel: "Xoá", danger: true })) {
                           deleteRoom.mutate(room.id);
                         }
                       }}
@@ -307,11 +309,11 @@ function BookRoomModal({
       },
       {
         onSuccess: () => {
-          alert("Đặt phòng thành công!");
+          toast.success("Đã đặt phòng");
           onClose();
         },
         onError: (err) => {
-          alert(err instanceof Error ? err.message : String(err));
+          toast.error(err instanceof Error ? err.message : String(err));
         },
       }
     );

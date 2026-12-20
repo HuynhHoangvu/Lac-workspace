@@ -1,3 +1,4 @@
+import { confirmDialog } from "../components/confirm";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError } from "../lib/api";
@@ -223,8 +224,8 @@ function ApiKeys() {
                 <button
                   type="button"
                   className="touch-target-row md:min-h-0 rounded-lg border border-slate-200 px-3 py-1.5 md:py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-black transition-colors"
-                  onClick={() => {
-                    if (confirm(`Bạn chắc chắn muốn thu hồi khóa API "${k.name}"?`)) {
+                  onClick={async () => {
+                    if (await confirmDialog({ title: `Thu hồi khóa API "${k.name}"?`, confirmLabel: "Thu hồi", danger: true })) {
                       revoke.mutate(k.id, { onSuccess: () => toast.success("Đã thu hồi khóa API") });
                     }
                   }}
@@ -332,8 +333,8 @@ function Bots() {
                 <button
                   type="button"
                   className="touch-target-row md:min-h-0 rounded-lg border border-slate-200 px-3 py-1.5 md:py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-black transition-colors"
-                  onClick={() => {
-                    if (confirm(`Bạn chắc chắn muốn thu hồi quyền Bot "${b.name}"?`)) {
+                  onClick={async () => {
+                    if (await confirmDialog({ title: `Thu hồi quyền Bot "${b.name}"?`, confirmLabel: "Thu hồi", danger: true })) {
                       revoke.mutate(b.id, { onSuccess: () => toast.success("Đã thu hồi Bot") });
                     }
                   }}
@@ -436,8 +437,8 @@ function Webhooks() {
                   <button
                     type="button"
                     className="touch-target-row md:min-h-0 rounded-lg px-2.5 py-1.5 md:py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-black"
-                    onClick={() => {
-                      if (confirm("Xoá Webhook này?")) {
+                    onClick={async () => {
+                      if (await confirmDialog({ title: "Xoá Webhook này?", confirmLabel: "Xoá", danger: true })) {
                         del.mutate(h.id, { onSuccess: () => toast.success("Đã xoá Webhook") });
                       }
                     }}

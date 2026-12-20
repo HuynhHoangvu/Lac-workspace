@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useState, useId } from "react";
 import {
   EmailAttachment,
@@ -430,7 +431,7 @@ function ComposeEmailModal({ onClose }: { onClose: () => void }) {
         },
       ]);
     } catch (err) {
-      alert("Không thể tải lên tệp: " + (err instanceof Error ? err.message : String(err)));
+      toast.error("Không thể tải lên tệp: " + (err instanceof Error ? err.message : String(err)));
     } finally {
       setIsUploading(false);
     }

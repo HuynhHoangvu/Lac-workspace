@@ -1,3 +1,4 @@
+import { confirmDialog } from "../components/confirm";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -227,8 +228,8 @@ export function SlidesPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (confirm(`Bạn có chắc muốn xoá bản trình chiếu "${deck.title}"?`)) {
+                        onClick={async () => {
+                          if (await confirmDialog({ title: `Xoá bản trình chiếu "${deck.title}"?`, confirmLabel: "Xoá", danger: true })) {
                             void deleteDeck.mutateAsync(deck.id);
                           }
                         }}
@@ -358,7 +359,7 @@ function SlideStudio({
         attachments: nextAttachments,
       });
     } catch (err) {
-      alert("Tải tệp đính kèm thất bại: " + (err instanceof Error ? err.message : String(err)));
+      toast.error("Tải tệp đính kèm thất bại: " + (err instanceof Error ? err.message : String(err)));
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -528,9 +529,9 @@ function SlideStudio({
                   {slides.length > 1 && (
                     <button
                       type="button"
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
-                        if (confirm("Xoá trang slide này?")) {
+                        if (await confirmDialog({ title: "Xoá trang slide này?", confirmLabel: "Xoá", danger: true })) {
                           void deleteSlide.mutateAsync({ slideId: s.id, deckId });
                           if (activeSlideIndex >= slides.length - 1) {
                             setActiveSlideIndex(Math.max(0, slides.length - 2));

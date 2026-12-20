@@ -1,3 +1,4 @@
+import { confirmDialog } from "../components/confirm";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
 import {
@@ -47,7 +48,7 @@ export function MinutesPage() {
   }, [minutesList, searchQuery]);
 
   const handleDelete = async (id: string, title: string) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa biên bản "${title}"?`)) return;
+    if (!(await confirmDialog({ title: `Xoá biên bản "${title}"?`, confirmLabel: "Xoá", danger: true }))) return;
     try {
       await deleteMutation.mutateAsync(id);
       toast.success("Đã xóa biên bản cuộc họp thành công.");
