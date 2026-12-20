@@ -1,8 +1,10 @@
 package iam
 
 import (
+	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -26,11 +28,15 @@ type CookieConfig struct {
 }
 
 func (h *handler) setSessionCookie(w http.ResponseWriter, c Credentials) {
+	expires := c.Expires
+	if c.BrowserOnly {
+		expires = time.Time{} // no expiry: gone when the browser closes
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     h.cookie.Name,
 		Value:    c.Token,
 		Path:     "/",
-		Expires:  c.Expires,
+		Expires:  expires,
 		HttpOnly: true,
 		Secure:   h.cookie.Secure,
 		SameSite: http.SameSiteLaxMode,
@@ -50,11 +56,18 @@ type registerReq struct {
 	Email    string `json:"email" validate:"required,email"`
 	Password string `json:"password" validate:"required,min=8"`
 	Name     string `json:"name" validate:"required,min=1,max=120"`
+	Captcha  string `json:"captcha" validate:"omitempty,max=2048"`
 }
 type loginReq struct {
 	Email    string `json:"email" validate:"required,email"`
 	Password string `json:"password" validate:"required"`
 	OTP      string `json:"otp" validate:"omitempty,max=32"`
+	Captcha  string `json:"captcha" validate:"omitempty,max=2048"`
+	Remember *bool  `json:"remember"` // false on a shared computer; missing means true
+}
+type oauthOTPReq struct {
+	Ticket string `json:"ticket" validate:"required,max=128"`
+	OTP    string `json:"otp" validate:"required,max=32"`
 }
 type mobileTokenReq struct {
 	Email       string `json:"email" validate:"required,email"`
@@ -69,7 +82,8 @@ type tokenReq struct {
 	Token string `json:"token" validate:"required"`
 }
 type forgotReq struct {
-	Email string `json:"email" validate:"required,email"`
+	Email   string `json:"email" validate:"required,email"`
+	Captcha string `json:"captcha" validate:"omitempty,max=2048"`
 }
 type resetReq struct {
 	Token    string `json:"token" validate:"required"`
@@ -120,7 +134,7 @@ func (h *handler) register(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	u, err := h.svc.Register(r.Context(), in.Email, in.Password, in.Name, clientIP(r))
+	u, err := h.svc.Register(r.Context(), in.Email, in.Password, in.Name, in.Captcha, clientIP(r))
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -134,7 +148,7 @@ func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	u, cred, err := h.svc.Login(r.Context(), in.Email, in.Password, in.OTP, r.UserAgent(), clientIP(r))
+	u, cred, err := h.svc.Login(r.Context(), in.Email, in.Password, in.OTP, in.Captcha, in.Remember == nil || *in.Remember, r.UserAgent(), clientIP(r))
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -237,7 +251,10 @@ func (h *handler) forgotPassword(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	h.svc.RequestPasswordReset(r.Context(), in.Email)
+	if err := h.svc.RequestPasswordReset(r.Context(), in.Email, in.Captcha, clientIP(r)); err != nil {
+		httpx.Fail(w, r, err) // only the robot check fails here, never the email
+		return
+	}
 	httpx.NoContent(w) // always 204 — no account enumeration
 }
 
@@ -278,9 +295,14 @@ func (h *handler) updateMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) providers(w http.ResponseWriter, _ *http.Request) {
-	httpx.OK(w, map[string]bool{
-		"google":   h.svc.OAuthProviderEnabled("google"),
-		"facebook": h.svc.OAuthProviderEnabled("facebook"),
+	siteKey := ""
+	if h.svc.captcha.enabled() {
+		siteKey = h.svc.captcha.SiteKey
+	}
+	httpx.OK(w, map[string]any{
+		"google":             h.svc.OAuthProviderEnabled("google"),
+		"facebook":           h.svc.OAuthProviderEnabled("facebook"),
+		"turnstile_site_key": siteKey,
 	})
 }
 
@@ -289,11 +311,12 @@ func (h *handler) oauthStart(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apperr.New(http.StatusNotImplemented, "NOT_IMPLEMENTED", "OAuth login is not configured"))
 		return
 	}
-	dest, err := h.svc.oauth.AuthCodeURL(r.Context(), chi.URLParam(r, "provider"))
+	dest, state, err := h.svc.oauth.AuthCodeURL(r.Context(), chi.URLParam(r, "provider"), r.URL.Query().Get("next"))
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
+	h.setOAuthStateCookie(w, state, int(oauthStateTTL.Seconds()))
 	http.Redirect(w, r, dest, http.StatusFound)
 }
 
@@ -302,19 +325,76 @@ func (h *handler) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apperr.New(http.StatusNotImplemented, "NOT_IMPLEMENTED", "OAuth login is not configured"))
 		return
 	}
-	provider := chi.URLParam(r, "provider")
-	info, err := h.svc.oauth.Exchange(r.Context(), provider, r.URL.Query().Get("code"), r.URL.Query().Get("state"))
+	o, q := h.svc.oauth, r.URL.Query()
+	fail := func(why string, err error) {
+		if err != nil {
+			slog.WarnContext(r.Context(), "oauth sign-in failed", "why", why, "err", err)
+		}
+		http.Redirect(w, r, o.webURL("/login?oauth_error="+why), http.StatusFound)
+	}
+	// The cookie ties the answer to the browser that asked, so nobody can be signed in to
+	// another person's account by opening a prepared link.
+	state := q.Get("state")
+	c, err := r.Cookie(oauthStateCookie)
+	h.setOAuthStateCookie(w, "", -1)
+	if err != nil || state == "" || c.Value != state {
+		fail("expired", nil)
+		return
+	}
+	next, err := o.states.Take(r.Context(), state)
 	if err != nil {
+		fail("expired", nil)
+		return
+	}
+	if q.Get("error") != "" || q.Get("code") == "" {
+		fail("cancelled", nil)
+		return
+	}
+	provider := chi.URLParam(r, "provider")
+	info, err := o.Exchange(r.Context(), provider, q.Get("code"))
+	if err != nil {
+		fail("failed", err)
+		return
+	}
+	res, err := h.svc.CompleteOAuth(r.Context(), provider, info, r.UserAgent(), clientIP(r))
+	switch {
+	case err != nil && apperr.As(err).Code == "FORBIDDEN":
+		fail("blocked", err)
+	case err != nil && apperr.As(err).Fields["email"] == "unverified":
+		fail("unverified", err)
+	case err != nil:
+		fail("failed", err)
+	case res.Ticket != "":
+		v := url.Values{"otp_ticket": {res.Ticket}, "next": {next}}
+		http.Redirect(w, r, o.webURL("/login?"+v.Encode()), http.StatusFound)
+	default:
+		h.setSessionCookie(w, res.Session)
+		http.Redirect(w, r, o.webURL(next), http.StatusFound)
+	}
+}
+
+const oauthStateCookie = "lac_oauth_state"
+
+func (h *handler) setOAuthStateCookie(w http.ResponseWriter, v string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: oauthStateCookie, Value: v, Path: "/api/v1/auth/oauth", MaxAge: maxAge,
+		HttpOnly: true, Secure: h.cookie.Secure, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (h *handler) oauthOTP(w http.ResponseWriter, r *http.Request) {
+	var in oauthOTPReq
+	if err := httpx.Decode(r, &in); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	cred, err := h.svc.CompleteOAuth(r.Context(), provider, info, r.UserAgent(), clientIP(r))
+	u, cred, err := h.svc.FinishOAuthOTP(r.Context(), in.Ticket, in.OTP, r.UserAgent(), clientIP(r))
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
 	h.setSessionCookie(w, cred)
-	http.Redirect(w, r, h.svc.oauth.WebRedirectURL(), http.StatusFound)
+	httpx.OK(w, toUserDTO(u))
 }
 
 // routes mounts the public auth endpoints and the authenticated /me endpoints.
@@ -330,6 +410,7 @@ func (h *handler) routes(r chi.Router, requireAuth func(http.Handler) http.Handl
 		a.Get("/providers", h.providers)
 		a.Get("/oauth/{provider}", h.oauthStart)
 		a.Get("/oauth/{provider}/callback", h.oauthCallback)
+		a.Post("/oauth/otp", h.oauthOTP)
 		a.Post("/token", h.issueMobileToken)
 		a.Post("/refresh", h.refreshMobileToken)
 	})

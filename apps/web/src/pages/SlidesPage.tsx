@@ -15,7 +15,6 @@ import {
 import { uploadFile } from "../lib/files";
 import { IconSlides, IconPaperclip, IconX, IconPlay, IconChevronLeft, IconChevronRight, IconPlus, IconCopy, IconBack } from "../components/Icons";
 import { Modal } from "../components/motion";
-import { exportDeckToPptx } from "../lib/officeExport";
 import { toast } from "sonner";
 
 const LAYOUT_LABELS: Record<SlideLayout, string> = {
@@ -451,6 +450,7 @@ function SlideStudio({
             onClick={async () => {
               try {
                 toast.info("Đang tạo tệp PowerPoint (.pptx)...");
+                const { exportDeckToPptx } = await import("../lib/officeExport"); // 765 KB, only when used
                 await exportDeckToPptx(deck, slides);
                 toast.success("Đã xuất tệp PowerPoint (.pptx) thành công!");
               } catch (err) {

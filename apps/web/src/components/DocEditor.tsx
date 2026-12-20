@@ -17,7 +17,6 @@ import { getCollabToken, saveText } from "../lib/docs";
 import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useAuth } from "../lib/auth";
 import { useWorkspaces } from "../lib/workspaces";
-import { exportDocToWord } from "../lib/officeExport";
 import { IconFileText, IconPrinter } from "./Icons";
 
 // Empty VITE_REALTIME_URL = same-origin /collab proxy (single container).
@@ -300,6 +299,7 @@ export function DocEditor({ docId, docTitle = "Tài liệu" }: { docId: string; 
     try {
       toast.info("Đang xuất tệp Microsoft Word (.docx)...");
       const html = editor.getHTML();
+      const { exportDocToWord } = await import("../lib/officeExport"); // 765 KB, only when used
       await exportDocToWord(docTitle, html);
       toast.success("Đã xuất tệp Word (.docx) thành công!");
     } catch (err) {

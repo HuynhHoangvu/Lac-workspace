@@ -2,13 +2,18 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ApiError } from "../lib/api";
 import { useLogin, useProviders, useRegister } from "../lib/auth";
-import { API_BASE, EyeIcon, GoogleIcon } from "./LoginPage";
+import { dropCurtain } from "../lib/curtain";
+import { Turnstile } from "../components/Turnstile";
+import { EyeIcon, SocialLogin, useIntroPlayed } from "./LoginPage";
 
 export function RegisterPage() {
   const nav = useNavigate();
   const register = useRegister();
   const login = useLogin();
-  const providers = useProviders();
+  const siteKey = useProviders().data?.turnstile_site_key;
+  const played = useIntroPlayed();
+  const [captcha, setCaptcha] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -18,7 +23,7 @@ export function RegisterPage() {
 
   return (
     <main className="slate-login safe-x safe-bottom">
-      <section className="slate-card slate-register-card" aria-labelledby="register-title">
+      <section className={`slate-card slate-register-card${played ? " slate-played" : ""}`} aria-labelledby="register-title">
         <header className="slate-hero">
           <div className="slate-brand">LẠC</div>
           <p>Kết nối để cùng tiến xa.</p>
@@ -33,12 +38,19 @@ export function RegisterPage() {
           <form className="slate-form" onSubmit={(e) => {
             e.preventDefault();
             setErr(undefined);
-            register.mutate({ name, email, password }, {
+            register.mutate({ name, email, password, captcha: captcha || undefined }, {
               onSuccess: () => login.mutate({ email, password }, {
-                onSuccess: () => nav("/"),
+                onSuccess: async () => {
+                  await dropCurtain();
+                  nav("/", { replace: true });
+                },
                 onError: () => nav("/login"),
               }),
-              onError: (e) => setErr(e instanceof ApiError ? e.message : "Đã xảy ra lỗi"),
+              onError: (e) => {
+                setAttempt((n) => n + 1); // a Cloudflare token works once
+                if (e instanceof ApiError && e.code === "CONFLICT") setErr("Email này đã có tài khoản. Hãy đăng nhập.");
+                else setErr(e instanceof ApiError ? e.message : "Đã xảy ra lỗi");
+              },
             });
           }}>
             <label className="slate-reveal slate-delay-2">
@@ -56,18 +68,12 @@ export function RegisterPage() {
                 <button type="button" className="touch-target !right-0 !top-0 !h-[45px]" aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"} onClick={() => setShowPassword((value) => !value)}><EyeIcon open={showPassword} /></button>
               </span>
             </label>
+            {siteKey && <Turnstile siteKey={siteKey} attempt={attempt} onToken={setCaptcha} onFail={setErr} />}
             {err && <p className="slate-error" role="alert">{err}</p>}
-            <button className="slate-submit touch-target-row slate-reveal slate-delay-5" type="submit" disabled={busy}>{busy ? <span className="slate-spinner" /> : "Tạo tài khoản"}</button>
+            <button className="slate-submit touch-target-row slate-reveal slate-delay-5" type="submit" disabled={busy || (!!siteKey && !captcha)}>{busy ? <span className="slate-spinner" /> : "Tạo tài khoản"}</button>
           </form>
 
-          <div className="slate-after-form slate-reveal slate-delay-6">
-            <div className="slate-divider"><span>hoặc đăng ký với</span></div>
-            <div className="slate-socials !grid-cols-1 sm:!grid-cols-2">
-              <a className={`slate-social-button touch-target-row${providers.data?.google ? "" : " is-disabled"}`} href={providers.data?.google ? `${API_BASE}/api/v1/auth/oauth/google` : undefined} aria-disabled={!providers.data?.google} title={providers.data?.google ? "Đăng ký bằng Google" : "Chưa cấu hình đăng ký Google"}><GoogleIcon /><span>Google</span></a>
-              {/* Hidden until Facebook OAuth credentials are configured */}
-              {providers.data?.facebook && (<a className={`slate-social-button touch-target-row facebook${providers.data?.facebook ? "" : " is-disabled"}`} href={providers.data?.facebook ? `${API_BASE}/api/v1/auth/oauth/facebook` : undefined} aria-disabled={!providers.data?.facebook} title={providers.data?.facebook ? "Đăng ký bằng Facebook" : "Chưa cấu hình đăng ký Facebook"}><b>f</b><span>Facebook</span></a>)}
-            </div>
-          </div>
+          <SocialLogin label="hoặc đăng ký với" />
 
           <p className="slate-signup slate-reveal slate-delay-7">Đã có tài khoản? <Link to="/login" className="inline-flex min-h-[44px] items-center px-1 md:min-h-0">Đăng nhập</Link></p>
         </div>

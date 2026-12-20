@@ -123,8 +123,8 @@ func (s *Service) InviteMember(ctx context.Context, email, role string) (Invitat
 		return Invitation{}, err
 	}
 	link := s.web + "/invitations/" + raw + "/accept"
-	_ = s.mail.Send(ctx, mail.Message{To: email, Subject: "You've been invited to a workspace",
-		Body: "Join here: " + link})
+	_ = s.mail.Send(ctx, mail.Message{To: email, Subject: "Bạn được mời vào không gian làm việc trên Lạc",
+		Body: "Mở liên kết này để tham gia:\n" + link})
 	s.audit.Record(ctx, "member.invited", "invitation", inv.ID, map[string]any{"email": email, "role": role})
 	return inv, nil
 }

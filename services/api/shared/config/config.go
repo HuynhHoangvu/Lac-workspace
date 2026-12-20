@@ -25,6 +25,14 @@ type Config struct {
 
 	MailTransport string
 	MailFrom      string
+	SMTPHost      string
+	SMTPPort      string
+	SMTPUsername  string
+	SMTPPassword  string
+
+	// Cloudflare Turnstile, off while either is empty.
+	TurnstileSiteKey   string
+	TurnstileSecretKey string
 
 	RealtimeSidecarURL string // ws URL browsers use to reach the hocuspocus sidecar
 
@@ -87,6 +95,12 @@ func Load() (Config, error) {
 
 		MailTransport: opt("MAIL_TRANSPORT", "log"),
 		MailFrom:      opt("MAIL_FROM", "no-reply@lark.local"),
+		SMTPPort:      opt("SMTP_PORT", "587"),
+		SMTPUsername:  os.Getenv("SMTP_USERNAME"),
+		SMTPPassword:  os.Getenv("SMTP_PASSWORD"),
+
+		TurnstileSiteKey:   os.Getenv("TURNSTILE_SITE_KEY"),
+		TurnstileSecretKey: os.Getenv("TURNSTILE_SECRET_KEY"),
 
 		RealtimeSidecarURL: opt("REALTIME_SIDECAR_URL", "ws://localhost:1234"),
 
@@ -108,6 +122,10 @@ func Load() (Config, error) {
 			SecretKey:      req("STORAGE_SECRET_KEY"),
 			UseSSL:         opt("STORAGE_USE_SSL", "false") == "true",
 		},
+	}
+
+	if cfg.MailTransport == "smtp" {
+		cfg.SMTPHost = req("SMTP_HOST")
 	}
 
 	if len(missing) > 0 {

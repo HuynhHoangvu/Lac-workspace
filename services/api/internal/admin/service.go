@@ -123,8 +123,8 @@ func (s *Service) ResendInvitation(ctx context.Context, invID string) error {
 		return err
 	}
 	link := s.web + "/invitations/" + raw + "/accept"
-	_ = s.mail.Send(ctx, mail.Message{To: email, Subject: "You've been invited to a workspace",
-		Body: "Join here: " + link})
+	_ = s.mail.Send(ctx, mail.Message{To: email, Subject: "Bạn được mời vào không gian làm việc trên Lạc",
+		Body: "Mở liên kết này để tham gia:\n" + link})
 	s.audit.Record(ctx, "invitation.resent", "invitation", invID, map[string]any{"email": email})
 	return nil
 }

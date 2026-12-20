@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { api, ApiError } from "../lib/api";
 import { AuthShell } from "./LoginPage";
 import { Field } from "../components/Field";
+import { Turnstile } from "../components/Turnstile";
+import { useProviders } from "../lib/auth";
 
 // GET /verify-email?token=…  — auto-submits once.
 export function VerifyEmailPage() {
@@ -47,6 +49,10 @@ export function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string>();
+  const siteKey = useProviders().data?.turnstile_site_key;
+  const [captcha, setCaptcha] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   return (
     <AuthShell title="Đặt lại mật khẩu">
@@ -60,22 +66,28 @@ export function ForgotPasswordPage() {
           onSubmit={(e) => {
             e.preventDefault();
             setBusy(true);
+            setErr(undefined);
             api("/auth/password/forgot", {
               method: "POST",
-              body: JSON.stringify({ email }),
-            }).finally(() => {
-              setBusy(false);
-              setSent(true);
-            });
+              body: JSON.stringify({ email, captcha: captcha || undefined }),
+            })
+              .then(() => setSent(true))
+              .catch((e) => {
+                setAttempt((n) => n + 1);
+                setErr(e instanceof ApiError ? e.message : "Đã xảy ra lỗi");
+              })
+              .finally(() => setBusy(false));
           }}
         >
           <div className="reveal reveal-1">
             <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
+          {siteKey && <Turnstile siteKey={siteKey} attempt={attempt} onToken={setCaptcha} onFail={setErr} />}
+          {err && <p className="text-sm text-red-600" role="alert">{err}</p>}
           <div className="reveal reveal-2">
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || (!!siteKey && !captcha)}
               className="touch-target-row flex w-full items-center justify-center px-4 py-2.5 text-sm font-semibold text-white transition-all motion-reduce:transition-none disabled:opacity-70"
             >
               {busy ? <span className="slate-spinner" /> : "Gửi liên kết đặt lại"}

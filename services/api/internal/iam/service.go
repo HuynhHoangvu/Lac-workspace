@@ -3,11 +3,13 @@ package iam
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/audit"
+	"github.com/lark-platform/api/shared/kv"
 	"github.com/lark-platform/api/shared/mail"
 	"github.com/lark-platform/api/shared/ratelimit"
 	"github.com/lark-platform/api/shared/reqctx"
@@ -34,6 +36,8 @@ type Service struct {
 	oauth      *OAuth // nil when no provider is configured
 	sessionTTL time.Duration
 	webBaseURL string
+	captcha    Turnstile
+	otpTickets *kv.Store // external sign-ins that still owe a second factor
 	totpBox    *totp.Box // nil when TOTP_ENC_KEY is unset: 2FA cannot be enabled
 }
 
@@ -46,8 +50,9 @@ func (s *Service) OAuthProviderEnabled(provider string) bool {
 
 // Credentials issued to the caller after a successful login.
 type Credentials struct {
-	Token   string
-	Expires time.Time
+	Token       string
+	Expires     time.Time
+	BrowserOnly bool // "remember me" was off
 }
 
 type MobileCredentials struct {
@@ -67,12 +72,13 @@ func (s *Service) authenticate(ctx context.Context, email, password, otp, ip str
 	}
 	u, err := s.store.userByEmail(ctx, email)
 	if err != nil || u.PasswordHash == nil {
-		return User{}, apperr.Unauthorized.WithFields(map[string]any{"credentials": "invalid"})
+		return User{}, s.wrongPassword(ctx, email)
 	}
 	ok, err := secret.VerifyPassword(password, *u.PasswordHash)
 	if err != nil || !ok {
-		return User{}, apperr.Unauthorized.WithFields(map[string]any{"credentials": "invalid"})
+		return User{}, s.wrongPassword(ctx, email)
 	}
+	s.limiter.Reset(ctx, loginFailKey(email))
 	if u.Status != "active" {
 		return User{}, apperr.Forbidden.WithFields(map[string]any{"account": u.Status})
 	}
@@ -82,8 +88,21 @@ func (s *Service) authenticate(ctx context.Context, email, password, otp, ip str
 	return u, nil
 }
 
+func loginFailKey(email string) string {
+	return "loginfail:" + strings.ToLower(strings.TrimSpace(email))
+}
+
+func (s *Service) wrongPassword(ctx context.Context, email string) error {
+	_ = s.limiter.Allow(ctx, loginFailKey(email), loginFailsAllowed, loginFailWindow)
+	return apperr.Unauthorized.WithMessage("Email hoặc mật khẩu không đúng.").
+		WithFields(map[string]any{"credentials": "invalid"})
+}
+
 // Register creates an unverified account and emails a verification link.
-func (s *Service) Register(ctx context.Context, email, password, name, ip string) (User, error) {
+func (s *Service) Register(ctx context.Context, email, password, name, captcha, ip string) (User, error) {
+	if err := s.captcha.check(ctx, captcha, ip); err != nil {
+		return User{}, err
+	}
 	if err := s.limiter.Allow(ctx, "register:"+ip, 5, time.Hour); err != nil {
 		return User{}, err
 	}
@@ -98,8 +117,9 @@ func (s *Service) Register(ctx context.Context, email, password, name, ip string
 	if err != nil {
 		return User{}, err
 	}
+	// The account exists by now, so a mail server that is down must not look like a failed sign-up.
 	if err := s.sendVerification(ctx, u); err != nil {
-		return User{}, err
+		slog.ErrorContext(ctx, "verification email not sent", "user", u.ID, "err", err)
 	}
 	s.audit.Record(ctx, "user.registered", "user", u.ID, nil)
 	return u, nil
@@ -113,8 +133,8 @@ func (s *Service) sendVerification(ctx context.Context, u User) error {
 	link := fmt.Sprintf("%s/verify-email?token=%s", s.webBaseURL, raw)
 	return s.mail.Send(ctx, mail.Message{
 		To:      u.Email,
-		Subject: "Verify your email",
-		Body:    "Confirm your address: " + link,
+		Subject: "Xác minh email của bạn trên Lạc",
+		Body:    "Chào " + u.DisplayName + ",\n\nMở liên kết này để xác minh email. Liên kết có hạn 48 giờ.\n" + link,
 	})
 }
 
@@ -132,19 +152,33 @@ func (s *Service) VerifyEmail(ctx context.Context, rawToken string) error {
 
 // Login verifies credentials and opens a session. The returned token is the raw
 // value to set as the session cookie; only its hash is stored.
-func (s *Service) Login(ctx context.Context, email, password, otp, ua, ip string) (User, Credentials, error) {
+func (s *Service) Login(ctx context.Context, email, password, otp, captcha string, remember bool, ua, ip string) (User, Credentials, error) {
+	// Asked only after a few wrong passwords, so most people never see the check.
+	if s.limiter.Count(ctx, loginFailKey(email)) >= loginFailsAllowed {
+		if err := s.captcha.check(ctx, captcha, ip); err != nil {
+			return User{}, Credentials{}, err
+		}
+	}
 	u, err := s.authenticate(ctx, email, password, otp, ip)
 	if err != nil {
 		return User{}, Credentials{}, err
 	}
+	cred, err := s.openSession(ctx, u.ID, "password", remember, ua, ip)
+	return u, cred, err
+}
 
+func (s *Service) openSession(ctx context.Context, uid, method string, remember bool, ua, ip string) (Credentials, error) {
 	raw := secret.NewToken()
-	expires := time.Now().Add(s.sessionTTL)
-	if _, err := s.store.createSession(ctx, u.ID, secret.Hash(raw), ua, ip, expires); err != nil {
-		return User{}, Credentials{}, apperr.Internal.WithCause(err)
+	ttl := s.sessionTTL
+	if !remember {
+		ttl = min(ttl, 12*time.Hour)
 	}
-	s.audit.Record(reqctx.WithIdentity(ctx, reqctx.Identity{UserID: u.ID}), "user.login", "user", u.ID, nil)
-	return u, Credentials{Token: raw, Expires: expires}, nil
+	expires := time.Now().Add(ttl)
+	if _, err := s.store.createSession(ctx, uid, secret.Hash(raw), ua, ip, expires); err != nil {
+		return Credentials{}, apperr.Internal.WithCause(err)
+	}
+	s.audit.Record(reqctx.WithIdentity(ctx, reqctx.Identity{UserID: uid}), "user.login", "user", uid, map[string]any{"method": method})
+	return Credentials{Token: raw, Expires: expires, BrowserOnly: !remember}, nil
 }
 
 func (s *Service) IssueMobileToken(ctx context.Context, email, password, otp, deviceLabel, ua, ip string) (User, MobileCredentials, error) {
@@ -240,18 +274,30 @@ func (s *Service) UpdateProfile(ctx context.Context, uid, name string, avatar *s
 
 // RequestPasswordReset always succeeds from the caller's point of view so email
 // addresses cannot be enumerated (blueprint §9).
-func (s *Service) RequestPasswordReset(ctx context.Context, email string) {
-	_ = s.limiter.Allow(ctx, "pwreset:"+email, 5, time.Hour)
+func (s *Service) RequestPasswordReset(ctx context.Context, email, captcha, ip string) error {
+	if err := s.captcha.check(ctx, captcha, ip); err != nil {
+		return err
+	}
+	if s.limiter.Allow(ctx, "pwreset:"+strings.ToLower(strings.TrimSpace(email)), 5, time.Hour) != nil {
+		return nil
+	}
 	u, err := s.store.userByEmail(ctx, email)
 	if err != nil {
-		return
+		return nil
 	}
 	raw := secret.NewToken()
 	if err := s.store.putToken(ctx, tblPwReset, u.ID, secret.Hash(raw), pwResetTTL); err != nil {
-		return
+		return nil
 	}
 	link := fmt.Sprintf("%s/reset-password?token=%s", s.webBaseURL, raw)
-	_ = s.mail.Send(ctx, mail.Message{To: u.Email, Subject: "Reset your password", Body: "Reset: " + link})
+	if err := s.mail.Send(ctx, mail.Message{
+		To:      u.Email,
+		Subject: "Đặt lại mật khẩu Lạc",
+		Body:    "Mở liên kết này để đặt mật khẩu mới. Liên kết có hạn 1 giờ và chỉ dùng được một lần.\n" + link + "\n\nNếu bạn không yêu cầu, hãy bỏ qua thư này.",
+	}); err != nil {
+		slog.ErrorContext(ctx, "password reset email not sent", "user", u.ID, "err", err)
+	}
+	return nil
 }
 
 // ResetPassword consumes a reset token and sets a new password.
@@ -267,7 +313,7 @@ func (s *Service) ResetPassword(ctx context.Context, rawToken, newPassword strin
 	if err != nil {
 		return apperr.Internal.WithCause(err)
 	}
-	if err := s.store.setPassword(ctx, uid, hash); err != nil {
+	if err := s.store.setPassword(ctx, uid, &hash); err != nil {
 		return apperr.Internal.WithCause(err)
 	}
 	s.audit.Record(reqctx.WithIdentity(ctx, reqctx.Identity{UserID: uid}), "user.password_reset", "user", uid, nil)

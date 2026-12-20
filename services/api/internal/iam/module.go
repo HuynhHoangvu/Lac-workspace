@@ -14,6 +14,7 @@ import (
 
 	"github.com/lark-platform/api/internal"
 	"github.com/lark-platform/api/shared/audit"
+	"github.com/lark-platform/api/shared/kv"
 	"github.com/lark-platform/api/shared/mail"
 	"github.com/lark-platform/api/shared/ratelimit"
 	"github.com/lark-platform/api/shared/totp"
@@ -25,6 +26,8 @@ type Deps struct {
 	Limiter    *ratelimit.Limiter
 	Audit      *audit.Recorder
 	OAuth      *OAuth // optional
+	Captcha    Turnstile
+	OTPTickets *kv.Store
 	SessionTTL time.Duration
 	WebBaseURL string
 }
@@ -43,6 +46,8 @@ func New(d Deps) *Service {
 		oauth:      d.OAuth,
 		sessionTTL: d.SessionTTL,
 		webBaseURL: d.WebBaseURL,
+		captcha:    d.Captcha,
+		otpTickets: d.OTPTickets,
 		totpBox:    box,
 	}
 }

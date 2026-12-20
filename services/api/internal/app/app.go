@@ -70,7 +70,13 @@ type Deps struct {
 func New(ctx context.Context, d Deps) http.Handler {
 	cfg := d.Config
 	if d.Mail == nil {
-		d.Mail = mail.LogSender{From: cfg.MailFrom}
+		d.Mail = mail.LogSender{From: cfg.MailFrom, HideBody: cfg.IsProd()}
+		if cfg.MailTransport == "smtp" {
+			d.Mail = mail.SMTPSender{
+				Host: cfg.SMTPHost, Port: cfg.SMTPPort,
+				Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, From: cfg.MailFrom,
+			}
+		}
 	}
 
 	limiter := ratelimit.New(d.Redis)
@@ -90,6 +96,8 @@ func New(ctx context.Context, d Deps) http.Handler {
 	)
 	iamSvc := iam.New(iam.Deps{
 		DB: d.DB, Mail: d.Mail, Limiter: limiter, Audit: auditor, OAuth: oauth,
+		Captcha:    iam.Turnstile{SiteKey: cfg.TurnstileSiteKey, SecretKey: cfg.TurnstileSecretKey},
+		OTPTickets: kv.New(d.Redis, "oauth:otp:"),
 		SessionTTL: cfg.SessionTTL, WebBaseURL: cfg.WebBaseURL,
 	})
 	adminSvc := admin.New(admin.Deps{DB: d.DB, Audit: auditor, Mail: d.Mail, WebBaseURL: cfg.WebBaseURL})

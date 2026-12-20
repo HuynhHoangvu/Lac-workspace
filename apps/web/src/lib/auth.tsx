@@ -1,6 +1,10 @@
 import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, SESSION_EVENT } from "./api";
+import { dropCurtain } from "./curtain";
+
+/** Set once the login page has played its opening, so moving between sign-in pages does not repeat it. */
+export const INTRO_KEY = "lac.intro";
 
 export type Me = {
   id: string;
@@ -50,32 +54,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export const useAuth = () => useContext(AuthContext);
 
-export function useLogin() {
+/** Puts a newly signed-in person in place. They may follow someone else on this computer, so drop
+ * what the last one loaded. */
+function useSignedIn() {
   const qc = useQueryClient();
+  return (me: Me) => {
+    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] });
+    qc.setQueryData(meKey, me);
+  };
+}
+
+/** Second factor after Google or Facebook. */
+export function useOAuthOtp() {
   return useMutation({
-    mutationFn: (input: { email: string; password: string; otp?: string }) =>
+    mutationFn: (input: { ticket: string; otp: string }) =>
+      api<Me>("/auth/oauth/otp", { method: "POST", body: JSON.stringify(input) }),
+    meta: { silent: true },
+    onSuccess: useSignedIn(),
+  });
+}
+
+export function useLogin() {
+  return useMutation({
+    mutationFn: (input: { email: string; password: string; otp?: string; captcha?: string; remember?: boolean }) =>
       api<Me>("/auth/login", { method: "POST", body: JSON.stringify(input) }),
     meta: { silent: true },
-    onSuccess: (me) => {
-      // Another person may be signing in after an expired session: drop what the last one loaded.
-      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] });
-      qc.setQueryData(meKey, me);
-    },
+    onSuccess: useSignedIn(),
   });
 }
 
 export function useRegister() {
   return useMutation({
-    mutationFn: (input: { email: string; password: string; name: string }) =>
+    mutationFn: (input: { email: string; password: string; name: string; captcha?: string }) =>
       api<Me>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
     meta: { silent: true },
   });
 }
 
 export function useProviders() {
-  return useQuery<{ google: boolean; facebook: boolean }>({
+  return useQuery({
     queryKey: ["auth-providers"],
-    queryFn: () => api<{ google: boolean; facebook: boolean }>("/auth/providers"),
+    queryFn: () => api<{ google: boolean; facebook: boolean; turnstile_site_key: string }>("/auth/providers"),
     staleTime: 5 * 60_000,
   });
 }
@@ -84,7 +103,11 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
     // A full load, so nothing of this person stays in memory for the next one.
-    onSuccess: () => window.location.assign("/login"),
+    onSuccess: async () => {
+      sessionStorage.removeItem(INTRO_KEY); // the login page opens from the same black cover
+      await dropCurtain();
+      window.location.assign("/login");
+    },
   });
 }
 

@@ -1,6 +1,7 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { MotionConfig, motion } from "framer-motion";
+import { MotionConfig } from "framer-motion";
+import { liftCurtain } from "./lib/curtain";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { Shell } from "./shell/Shell";
 import { HomePage } from "./pages/HomePage";
@@ -51,10 +52,18 @@ const ForgotPasswordPage = lazy(() => import("./pages/AuthActionPages").then((m)
 const ResetPasswordPage = lazy(() => import("./pages/AuthActionPages").then((m) => ({ default: m.ResetPasswordPage })));
 const VerifyEmailPage = lazy(() => import("./pages/AuthActionPages").then((m) => ({ default: m.VerifyEmailPage })));
 
+function Splash() {
+  return (
+    <div role="status" aria-label="Đang tải" className="page-skeleton grid h-full place-items-center bg-[#f8f8f6]">
+      <span className="pl-[.34em] text-2xl font-medium tracking-[.34em] text-slate-900">LẠC</span>
+    </div>
+  );
+}
+
 function RequireAuth({ children }: { children: JSX.Element }) {
   const { me, loading } = useAuth();
   const { pathname, search } = useLocation();
-  if (loading) return <div className="p-6 text-sm text-gray-400">Loading…</div>;
+  if (loading) return <Splash />;
   if (me) return children;
   const here = pathname + search;
   return <Navigate to={here === "/" ? "/login" : `/login?next=${encodeURIComponent(here)}`} replace />;
@@ -62,18 +71,14 @@ function RequireAuth({ children }: { children: JSX.Element }) {
 
 // Wraps a single routed page's element so it smoothly animates in whenever the
 // pathname changes, without remounting persistent layout chrome (Shell).
+// CSS, not JS, so it stays smooth while the new page is busy rendering.
 function PageFade({ children }: { children: JSX.Element }) {
   const location = useLocation();
+  useEffect(liftCurtain, []);
   return (
-    <motion.div
-      key={location.pathname}
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      className="h-full"
-    >
+    <div key={location.pathname} className="page-in h-full">
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -98,7 +103,7 @@ export function App() {
       <ToastProvider>
         <AuthProvider>
           <Toaster position="top-center" toastOptions={{ style: { background: "#000", color: "#fff", border: "none" } }} />
-      <Suspense fallback={<div className="p-6 text-sm text-gray-400">Đang tải…</div>}>
+      <Suspense fallback={<Splash />}>
       <Routes>
         <Route path="/login" element={<PageFade><LoginPage /></PageFade>} />
         <Route path="/register" element={<PageFade><RegisterPage /></PageFade>} />

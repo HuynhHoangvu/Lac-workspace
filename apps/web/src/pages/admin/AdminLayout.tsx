@@ -1,4 +1,5 @@
-import type { ComponentType, SVGProps } from "react";
+import { Suspense, type ComponentType, type SVGProps } from "react";
+import { PageSkeleton } from "../../components/PageSkeleton";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 import { isAdminRole, useMyRole } from "../../lib/admin";
@@ -162,7 +163,9 @@ export function AdminLayout() {
           </Link>
         )}
         <div className={isMenu ? "" : "mx-auto max-w-5xl p-4 md:p-6"}>
-          <Outlet />
+          <Suspense fallback={<PageSkeleton path={pathname} />}>
+            <Outlet />
+          </Suspense>
         </div>
       </div>
     </div>

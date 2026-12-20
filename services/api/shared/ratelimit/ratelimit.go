@@ -15,6 +15,15 @@ type Limiter struct{ rdb *redis.Client }
 
 func New(rdb *redis.Client) *Limiter { return &Limiter{rdb: rdb} }
 
+// Count reads the current value without changing it.
+func (l *Limiter) Count(ctx context.Context, key string) int64 {
+	n, _ := l.rdb.Get(ctx, "rl:"+key).Int64()
+	return n
+}
+
+// Reset forgets the key.
+func (l *Limiter) Reset(ctx context.Context, key string) { l.rdb.Del(ctx, "rl:"+key) }
+
 // Allow increments the counter for key and returns apperr.RateLimited once it
 // exceeds limit within window. Redis errors fail open (return nil).
 func (l *Limiter) Allow(ctx context.Context, key string, limit int64, window time.Duration) error {

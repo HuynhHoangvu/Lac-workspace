@@ -101,6 +101,9 @@ func setup(t *testing.T) (*httptest.Server, *mailSpy, *pgxpool.Pool) {
 		WebBaseURL:        "http://web.test",
 		MailFrom:          "test@lark.local",
 	}
+	if testConfig != nil {
+		testConfig(&cfg)
+	}
 	srv := httptest.NewServer(app.New(ctx, app.Deps{
 		Config: cfg, DB: pool, Redis: rdb, Mail: spy, Storage: fakeStorage{}, LLM: testLLM,
 	}))
@@ -110,6 +113,9 @@ func setup(t *testing.T) (*httptest.Server, *mailSpy, *pgxpool.Pool) {
 
 // testLLM is the assistant's model for the next setup(); nil means not configured.
 var testLLM copilot.LLM
+
+// testConfig changes the configuration of the next setup(); nil means the defaults.
+var testConfig func(*config.Config)
 
 type client struct {
 	t      *testing.T

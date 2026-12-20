@@ -86,9 +86,27 @@ func (s *store) updateProfile(ctx context.Context, uid, name string, avatar *str
 	return u, err
 }
 
-func (s *store) setPassword(ctx context.Context, uid, hash string) error {
-	_, err := s.db.Exec(ctx, `UPDATE users SET password_hash=$2, updated_at=now() WHERE id=$1`, uid, hash)
-	return err
+// setPassword also signs the person out everywhere and voids unused reset links, because a new
+// password is how people lock out someone else. A nil hash removes password sign-in.
+func (s *store) setPassword(ctx context.Context, uid string, hash *string) error {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `UPDATE users SET password_hash=$2, updated_at=now() WHERE id=$1`, uid, hash); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		`DELETE FROM sessions WHERE user_id=$1`,
+		`UPDATE mobile_tokens SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`,
+		`UPDATE password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL`,
+	} {
+		if _, err := tx.Exec(ctx, q, uid); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *store) markEmailVerified(ctx context.Context, uid string) error {

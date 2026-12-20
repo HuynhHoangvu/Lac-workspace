@@ -149,7 +149,7 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
     background: #050505;
     overflow: hidden;
     will-change: height, border-radius;
-    animation: lac-cover-lift-desktop 3.4s .35s cubic-bezier(.76, 0, .24, 1) both;
+    animation: lac-cover-lift-desktop 1.3s .2s cubic-bezier(.76, 0, .24, 1) both;
   }
   .slate-hero::after { display: none; }
   .slate-brand {
@@ -158,7 +158,7 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
     margin: 0;
     white-space: nowrap;
     will-change: top, left, transform, font-size, letter-spacing;
-    animation: lac-brand-dock-desktop 3.4s .35s cubic-bezier(.76, 0, .24, 1) both;
+    animation: lac-brand-dock-desktop 1.3s .2s cubic-bezier(.76, 0, .24, 1) both;
   }
   .slate-hero p {
     position: absolute;
@@ -166,7 +166,7 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
     width: max-content;
     margin: 0;
     will-change: top, left, opacity, transform;
-    animation: lac-tagline-dock-desktop 3.4s .35s cubic-bezier(.76, 0, .24, 1) both;
+    animation: lac-tagline-dock-desktop 1.3s .2s cubic-bezier(.76, 0, .24, 1) both;
     color: #a6a6a6;
     font-size: 14px;
     font-weight: 450;
@@ -187,13 +187,13 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
   .slate-submit { height: 43px; }
   .slate-divider { margin: 16px 0 12px; }
   .slate-signup { margin-top: 16px; padding-top: 0; }
-  .slate-delay-1 { animation-delay: 2.75s; }
-  .slate-delay-2 { animation-delay: 2.95s; }
-  .slate-delay-3 { animation-delay: 3.12s; }
-  .slate-delay-4 { animation-delay: 3.28s; }
-  .slate-delay-5 { animation-delay: 3.44s; }
-  .slate-delay-6 { animation-delay: 3.60s; }
-  .slate-delay-7 { animation-delay: 3.76s; }
+  .slate-delay-1 { animation-delay: 1.00s; }
+  .slate-delay-2 { animation-delay: 1.05s; }
+  .slate-delay-3 { animation-delay: 1.10s; }
+  .slate-delay-4 { animation-delay: 1.15s; }
+  .slate-delay-5 { animation-delay: 1.20s; }
+  .slate-delay-6 { animation-delay: 1.25s; }
+  .slate-delay-7 { animation-delay: 1.30s; }
 }
 
 @media (max-width: 767px) {
@@ -207,30 +207,36 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
     padding: 0;
     overflow: hidden;
     will-change: height, border-radius;
-    animation: lac-cover-lift-mobile 2.7s .25s cubic-bezier(.76, 0, .24, 1) both;
+    animation: lac-cover-lift-mobile 1.2s .2s cubic-bezier(.76, 0, .24, 1) both;
   }
   .slate-hero::after { display: none; }
   .slate-brand {
     position: absolute;
     margin: 0;
     white-space: nowrap;
-    animation: lac-brand-dock-mobile 2.7s .25s cubic-bezier(.76, 0, .24, 1) both;
+    animation: lac-brand-dock-mobile 1.2s .2s cubic-bezier(.76, 0, .24, 1) both;
   }
   .slate-hero p {
     position: absolute;
     width: max-content;
     margin: 0;
-    animation: lac-tagline-dock-mobile 2.7s .25s cubic-bezier(.76, 0, .24, 1) both;
+    animation: lac-tagline-dock-mobile 1.2s .2s cubic-bezier(.76, 0, .24, 1) both;
   }
   .slate-form-wrap { min-height: 100dvh; padding: 265px 30px 24px; }
-  .slate-delay-1 { animation-delay: 2.15s; }
-  .slate-delay-2 { animation-delay: 2.30s; }
-  .slate-delay-3 { animation-delay: 2.45s; }
-  .slate-delay-4 { animation-delay: 2.60s; }
-  .slate-delay-5 { animation-delay: 2.75s; }
-  .slate-delay-6 { animation-delay: 2.90s; }
-  .slate-delay-7 { animation-delay: 3.05s; }
+  .slate-delay-1 { animation-delay: 1.00s; }
+  .slate-delay-2 { animation-delay: 1.05s; }
+  .slate-delay-3 { animation-delay: 1.10s; }
+  .slate-delay-4 { animation-delay: 1.15s; }
+  .slate-delay-5 { animation-delay: 1.20s; }
+  .slate-delay-6 { animation-delay: 1.25s; }
+  .slate-delay-7 { animation-delay: 1.30s; }
 }
+
+/* The opening plays once per visit; later sign-in pages start in its final position. */
+.slate-played .slate-hero,
+.slate-played .slate-brand,
+.slate-played .slate-hero p { animation-duration: 1ms !important; animation-delay: 0s !important; }
+.slate-played .slate-reveal { animation-duration: .32s; animation-delay: 0s; }
 
 .slate-action-content { width: 100%; color: #555; }
 .slate-action-content form { width: 100%; }
@@ -244,6 +250,7 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .slate-hero, .slate-brand, .slate-hero p { animation-duration: 1ms !important; animation-delay: 0s !important; }
   .slate-hero { height: 168px; border-radius: 32px 32px 52% 52% / 32px 32px 25% 25%; }
   .slate-brand { top: 31px; left: 54px; transform: none; font-size: 34px; letter-spacing: .38em; }
   .slate-hero p { top: 85px; left: 54px; opacity: 1; transform: none; }
@@ -276,6 +283,34 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
 .reveal-6 { animation-delay: .42s; }
 .reveal-7 { animation-delay: .49s; }
 .reveal-8 { animation-delay: .56s; }
+
+/* A page arriving. Ends at "none": a leftover transform would trap position:fixed dialogs. */
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.page-in { animation: page-in .2s cubic-bezier(.16, 1, .3, 1) backwards; }
+
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.page-skeleton { animation: fade-in .2s .15s backwards; }
+
+.lac-curtain {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #050505;
+  color: white;
+  font-size: clamp(38px, 8vw, 48px);
+  font-weight: 500;
+  letter-spacing: .48em;
+  text-indent: .48em;
+  animation: curtain-drop .42s cubic-bezier(.76, 0, .24, 1) backwards;
+  transition: transform .55s cubic-bezier(.76, 0, .24, 1);
+}
+.lac-curtain.is-lifting { transform: translateY(-100%); pointer-events: none; }
+@keyframes curtain-drop { from { transform: translateY(-100%); } to { transform: none; } }
 
 .route-fade {
   animation: reveal-up .24s cubic-bezier(.16, 1, .3, 1) both;
@@ -318,6 +353,8 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
 @media (prefers-reduced-motion: reduce) {
   .reveal,
   .reveal-item,
+  .page-in,
+  .page-skeleton,
   .route-fade {
     animation: none !important;
     opacity: 1 !important;

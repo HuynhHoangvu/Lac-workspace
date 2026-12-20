@@ -12,18 +12,22 @@ import (
 
 	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/kv"
-	"github.com/lark-platform/api/shared/reqctx"
 	"github.com/lark-platform/api/shared/secret"
 )
 
 const (
-	googleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
-	googleTokenURL    = "https://oauth2.googleapis.com/token"
-	googleUserInfoURL = "https://www.googleapis.com/oauth2/v2/userinfo"
-	facebookAuthURL   = "https://www.facebook.com/v20.0/dialog/oauth"
-	facebookTokenURL  = "https://graph.facebook.com/v20.0/oauth/access_token"
-	facebookUserURL   = "https://graph.facebook.com/me"
-	oauthStateTTL     = 10 * time.Minute
+	facebookAuthURL  = "https://www.facebook.com/v20.0/dialog/oauth"
+	facebookTokenURL = "https://graph.facebook.com/v20.0/oauth/access_token"
+	facebookUserURL  = "https://graph.facebook.com/me"
+	oauthStateTTL    = 10 * time.Minute
+	oauthTicketTTL   = 5 * time.Minute
+)
+
+// Variables so that tests can point them at a local server.
+var (
+	GoogleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
+	GoogleTokenURL    = "https://oauth2.googleapis.com/token"
+	GoogleUserInfoURL = "https://www.googleapis.com/oauth2/v2/userinfo"
 )
 
 // OAuth holds configuration for supported external identity providers.
@@ -67,18 +71,19 @@ func (o *OAuth) redirectURI(provider string) string {
 	return o.apiBaseURL + "/api/v1/auth/oauth/" + provider + "/callback"
 }
 
-// AuthCodeURL stores a fresh state nonce and returns the provider consent URL.
-func (o *OAuth) AuthCodeURL(ctx context.Context, provider string) (string, error) {
+// AuthCodeURL stores a fresh state nonce with the page to return to, and returns the provider
+// consent URL. The caller must also put state in a cookie of this browser.
+func (o *OAuth) AuthCodeURL(ctx context.Context, provider, next string) (dest, state string, err error) {
 	if !o.ProviderEnabled(provider) {
-		return "", apperr.NotFound
+		return "", "", apperr.NotFound
 	}
-	state := secret.NewToken()
-	if err := o.states.Put(ctx, state, "1", oauthStateTTL); err != nil {
-		return "", apperr.Internal.WithCause(err)
+	state = secret.NewToken()
+	if err := o.states.Put(ctx, state, safePath(next), oauthStateTTL); err != nil {
+		return "", "", apperr.Internal.WithCause(err)
 	}
 	clientID := o.googleID
 	scope := "openid email profile"
-	authURL := googleAuthURL
+	authURL := GoogleAuthURL
 	if provider == "facebook" {
 		clientID, scope, authURL = o.facebookID, "email,public_profile", facebookAuthURL
 	}
@@ -98,7 +103,7 @@ func (o *OAuth) AuthCodeURL(ctx context.Context, provider string) (string, error
 		q.Del("access_type")
 		q.Del("prompt")
 	}
-	return authURL + "?" + q.Encode(), nil
+	return authURL + "?" + q.Encode(), state, nil
 }
 
 type OAuthProfile struct {
@@ -108,14 +113,8 @@ type OAuthProfile struct {
 	Name          string `json:"name"`
 }
 
-// Exchange validates state, swaps the code for a token, and returns the profile.
-func (o *OAuth) Exchange(ctx context.Context, provider, code, state string) (OAuthProfile, error) {
-	if !o.ProviderEnabled(provider) {
-		return OAuthProfile{}, apperr.NotFound
-	}
-	if _, err := o.states.Take(ctx, state); err != nil {
-		return OAuthProfile{}, apperr.BadRequest.WithFields(map[string]any{"state": "invalid_or_expired"})
-	}
+// Exchange swaps the code for a token and returns the profile. Check the state first.
+func (o *OAuth) Exchange(ctx context.Context, provider, code string) (OAuthProfile, error) {
 	if provider == "facebook" {
 		return o.exchangeFacebook(ctx, code)
 	}
@@ -127,7 +126,7 @@ func (o *OAuth) Exchange(ctx context.Context, provider, code, state string) (OAu
 		"redirect_uri":  {o.redirectURI(provider)},
 		"grant_type":    {"authorization_code"},
 	}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, googleTokenURL, strings.NewReader(form.Encode()))
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, GoogleTokenURL, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := o.http.Do(req)
 	if err != nil {
@@ -144,7 +143,7 @@ func (o *OAuth) Exchange(ctx context.Context, provider, code, state string) (OAu
 		return OAuthProfile{}, apperr.Internal.WithCause(errors.New("no access_token in response"))
 	}
 
-	uReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, googleUserInfoURL, nil)
+	uReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, GoogleUserInfoURL, nil)
 	uReq.Header.Set("Authorization", "Bearer "+tok.AccessToken)
 	uResp, err := o.http.Do(uReq)
 	if err != nil {
@@ -204,43 +203,113 @@ func (o *OAuth) exchangeFacebook(ctx context.Context, code string) (OAuthProfile
 	return info, nil
 }
 
-// WebRedirectURL is where the callback handler should send the browser.
-func (o *OAuth) WebRedirectURL() string { return o.webBaseURL + "/" }
+// webURL builds a link into the web app. path must come from safePath or be a constant.
+func (o *OAuth) webURL(path string) string { return o.webBaseURL + path }
 
-// CompleteOAuth resolves (or provisions) the local account for an external
-// profile and opens a session. Returns the credentials to set as a cookie.
-func (s *Service) CompleteOAuth(ctx context.Context, provider string, info OAuthProfile, ua, ip string) (Credentials, error) {
-	email := strings.ToLower(info.Email)
+// safePath keeps only paths inside this app, so "next" cannot send people to another site.
+func safePath(p string) string {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n\t") {
+		return "/"
+	}
+	return p
+}
 
+// OAuthResult has either a session, or a ticket when the account still needs its second factor.
+type OAuthResult struct {
+	Session Credentials
+	Ticket  string
+}
+
+// CompleteOAuth finds or creates the local account for an external profile.
+func (s *Service) CompleteOAuth(ctx context.Context, provider string, info OAuthProfile, ua, ip string) (OAuthResult, error) {
 	uid, err := s.store.userIDByOAuth(ctx, provider, info.Sub)
-	if err != nil { // not linked yet
-		if u, e := s.store.userByEmail(ctx, email); e == nil {
-			uid = u.ID // link to the existing account with this email
-		} else {
-			name := info.Name
-			if name == "" {
-				name = email
-			}
-			u, e := s.store.createUser(ctx, email, name, nil)
-			if e != nil {
-				return Credentials{}, e
-			}
-			uid = u.ID
+	if err != nil {
+		if !errors.Is(err, apperr.NotFound) {
+			return OAuthResult{}, apperr.Internal.WithCause(err)
 		}
-		if e := s.store.linkOAuth(ctx, uid, provider, info.Sub); e != nil {
-			return Credentials{}, apperr.Internal.WithCause(e)
+		if uid, err = s.linkOrCreate(ctx, provider, info); err != nil {
+			return OAuthResult{}, err
 		}
 	}
-	if info.VerifiedEmail {
-		_ = s.store.markEmailVerified(ctx, uid)
+	u, err := s.store.userByID(ctx, uid)
+	if err != nil {
+		return OAuthResult{}, err
 	}
+	if u.Status != "active" {
+		return OAuthResult{}, apperr.Forbidden.WithFields(map[string]any{"account": u.Status})
+	}
+	on, err := s.twoFAEnabledFor(ctx, uid)
+	if err != nil {
+		return OAuthResult{}, apperr.Internal.WithCause(err)
+	}
+	if on {
+		ticket := secret.NewToken()
+		if err := s.otpTickets.Put(ctx, secret.Hash(ticket), uid, oauthTicketTTL); err != nil {
+			return OAuthResult{}, apperr.Internal.WithCause(err)
+		}
+		return OAuthResult{Ticket: ticket}, nil
+	}
+	cred, err := s.openSession(ctx, uid, "oauth:"+provider, true, ua, ip)
+	return OAuthResult{Session: cred}, err
+}
 
-	raw := secret.NewToken()
-	expires := time.Now().Add(s.sessionTTL)
-	if _, err := s.store.createSession(ctx, uid, secret.Hash(raw), ua, ip, expires); err != nil {
-		return Credentials{}, apperr.Internal.WithCause(err)
+func (s *Service) linkOrCreate(ctx context.Context, provider string, info OAuthProfile) (string, error) {
+	email := strings.ToLower(info.Email)
+	u, err := s.store.userByEmail(ctx, email)
+	switch {
+	case err == nil:
+		// Only a provider that has checked the mailbox may open an account that already exists.
+		if !info.VerifiedEmail {
+			return "", apperr.Conflict.WithFields(map[string]any{"email": "unverified"})
+		}
+		// Whoever set this password never proved they own the mailbox, so it must stop working.
+		if u.EmailVerifiedAt == nil && u.PasswordHash != nil {
+			if err := s.store.setPassword(ctx, u.ID, nil); err != nil {
+				return "", apperr.Internal.WithCause(err)
+			}
+		}
+	case errors.Is(err, apperr.NotFound):
+		name := info.Name
+		if name == "" {
+			name = email
+		}
+		if u, err = s.store.createUser(ctx, email, name, nil); err != nil {
+			return "", err
+		}
+	default:
+		return "", apperr.Internal.WithCause(err)
 	}
-	s.audit.Record(reqctx.WithIdentity(ctx, reqctx.Identity{UserID: uid}), "user.login", "user", uid,
-		map[string]any{"method": "oauth:" + provider})
-	return Credentials{Token: raw, Expires: expires}, nil
+	if info.VerifiedEmail && u.EmailVerifiedAt == nil {
+		if err := s.store.markEmailVerified(ctx, u.ID); err != nil {
+			return "", apperr.Internal.WithCause(err)
+		}
+	}
+	if err := s.store.linkOAuth(ctx, u.ID, provider, info.Sub); err != nil {
+		return "", apperr.Internal.WithCause(err)
+	}
+	return u.ID, nil
+}
+
+// FinishOAuthOTP opens the session once the second factor is right. The ticket works once.
+func (s *Service) FinishOAuthOTP(ctx context.Context, ticket, otp, ua, ip string) (User, Credentials, error) {
+	key := secret.Hash(ticket)
+	uid, err := s.otpTickets.Peek(ctx, key)
+	if err != nil {
+		return User{}, Credentials{}, apperr.BadRequest.WithMessage("Lượt đăng nhập đã hết hạn, hãy bấm Google lại.").WithFields(map[string]any{"ticket": "invalid_or_expired"})
+	}
+	if err := s.limiter.Allow(ctx, "oauthotp:"+uid, 10, 15*time.Minute); err != nil {
+		return User{}, Credentials{}, err
+	}
+	if err := s.checkSecondFactor(ctx, uid, otp); err != nil {
+		return User{}, Credentials{}, err
+	}
+	if _, err := s.otpTickets.Take(ctx, key); err != nil {
+		return User{}, Credentials{}, apperr.BadRequest.WithFields(map[string]any{"ticket": "invalid_or_expired"})
+	}
+	u, err := s.store.userByID(ctx, uid)
+	if err != nil {
+		return User{}, Credentials{}, err
+	}
+	cred, err := s.openSession(ctx, uid, "oauth+otp", true, ua, ip)
+	return u, cred, err
 }

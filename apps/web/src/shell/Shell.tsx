@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useWorkspaces } from "../lib/workspaces";
@@ -46,6 +46,8 @@ import {
 } from "../lib/notifications";
 import { CopilotBubble } from "../components/CopilotBubble";
 import { Drawer } from "../components/motion";
+import { PageSkeleton } from "../components/PageSkeleton";
+import { startPreloading } from "../lib/preload";
 
 type NavItem = { to: string; label: string; icon: typeof IconMessage; product?: ProductKey };
 
@@ -167,6 +169,8 @@ export function Shell() {
     if (!workspaces?.length) return;
     if (!id || !workspaces.some((w) => w.id === id)) set(workspaces[0].id);
   }, [workspaces, id, set]);
+
+  useEffect(startPreloading, []);
 
   // Close popup menus and mobile drawer on navigation
   useEffect(() => {
@@ -556,7 +560,9 @@ export function Shell() {
 
         {/* Content Outlet */}
         <main className="relative flex-1 min-w-0 overflow-hidden bg-white">
-          <Outlet />
+          <Suspense fallback={<PageSkeleton path={location.pathname} />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
 
