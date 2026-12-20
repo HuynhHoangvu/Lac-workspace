@@ -1,0 +1,303 @@
+package approval
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/id"
+)
+
+type store struct {
+	db *pgxpool.Pool
+}
+
+func newStore(db *pgxpool.Pool) *store {
+	return &store{db: db}
+}
+
+func (s *store) definitions(ctx context.Context, tenantID string) ([]Definition, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at
+		FROM approval_definitions
+		WHERE tenant_id = $1 AND active = true
+		ORDER BY group_name, name
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]Definition, 0)
+	for rows.Next() {
+		var d Definition
+		var schemaBytes []byte
+		if err := rows.Scan(&d.ID, &d.TenantID, &d.Name, &d.Description, &d.Icon, &d.GroupName, &schemaBytes, &d.ApproverType, &d.ApproverIDs, &d.Active, &d.CreatedAt, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(schemaBytes, &d.FormSchema)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) definitionByID(ctx context.Context, tenantID, id string) (Definition, error) {
+	var d Definition
+	var schemaBytes []byte
+	err := s.db.QueryRow(ctx, `
+		SELECT id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at
+		FROM approval_definitions
+		WHERE tenant_id = $1 AND id = $2
+	`, tenantID, id).Scan(&d.ID, &d.TenantID, &d.Name, &d.Description, &d.Icon, &d.GroupName, &schemaBytes, &d.ApproverType, &d.ApproverIDs, &d.Active, &d.CreatedAt, &d.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Definition{}, apperr.NotFound
+	}
+	if err != nil {
+		return Definition{}, err
+	}
+	_ = json.Unmarshal(schemaBytes, &d.FormSchema)
+	return d, nil
+}
+
+func (s *store) insertDefinition(ctx context.Context, d Definition) error {
+	schemaBytes, err := json.Marshal(d.FormSchema)
+	if err != nil {
+		schemaBytes = []byte("[]")
+	}
+	_, err = s.db.Exec(ctx, `
+		INSERT INTO approval_definitions (id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+	`, d.ID, d.TenantID, d.Name, d.Description, d.Icon, d.GroupName, schemaBytes, d.ApproverType, d.ApproverIDs, d.Active, d.CreatedAt, d.UpdatedAt)
+	return err
+}
+
+func (s *store) seedDefaultsIfEmpty(ctx context.Context, tenantID string) error {
+	var count int
+	err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM approval_definitions WHERE tenant_id = $1`, tenantID).Scan(&count)
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+
+	defaults := []Definition{
+		{
+			ID:           id.New(),
+			TenantID:     tenantID,
+			Name:         "Xin nghỉ phép",
+			Description:  "Đề xuất nghỉ phép năm, nghỉ ốm hoặc việc riêng",
+			Icon:         "calendar",
+			GroupName:    "Nghỉ phép",
+			ApproverType: "admin",
+			ApproverIDs:  []string{},
+			Active:       true,
+			FormSchema: []FormField{
+				{ID: "leave_type", Label: "Loại nghỉ", Type: "select", Required: true, Options: []string{"Nghỉ phép năm", "Nghỉ ốm / Khám bệnh", "Nghỉ không lương", "Việc riêng có lương"}},
+				{ID: "start_date", Label: "Ngày bắt đầu", Type: "date", Required: true},
+				{ID: "end_date", Label: "Ngày kết thúc", Type: "date", Required: true},
+				{ID: "reason", Label: "Lý do xin nghỉ", Type: "textarea", Required: true, Placeholder: "Mô tả lý do nghỉ phép..."},
+			},
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
+		{
+			ID:           id.New(),
+			TenantID:     tenantID,
+			Name:         "Đề xuất thanh toán / Tạm ứng",
+			Description:  "Yêu cầu thanh toán chi phí công tác, mua sắm hoặc hoàn ứng",
+			Icon:         "currency",
+			GroupName:    "Tài chính",
+			ApproverType: "admin",
+			ApproverIDs:  []string{},
+			Active:       true,
+			FormSchema: []FormField{
+				{ID: "amount", Label: "Số tiền (VNĐ)", Type: "number", Required: true, Placeholder: "Ví dụ: 1500000"},
+				{ID: "expense_type", Label: "Khoản mục", Type: "select", Required: true, Options: []string{"Tiếp khách", "Công tác phí", "Thiết bị & Văn phòng phẩm", "Chi phí đào tạo", "Khác"}},
+				{ID: "description", Label: "Chi tiết khoản chi", Type: "textarea", Required: true, Placeholder: "Mô tả chi tiết mục đích chi..."},
+			},
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
+		{
+			ID:           id.New(),
+			TenantID:     tenantID,
+			Name:         "Cấp phát thiết bị",
+			Description:  "Yêu cầu cấp laptop, màn hình hoặc trang thiết bị làm việc",
+			Icon:         "laptop",
+			GroupName:    "Thiết bị",
+			ApproverType: "admin",
+			ApproverIDs:  []string{},
+			Active:       true,
+			FormSchema: []FormField{
+				{ID: "device_type", Label: "Loại thiết bị", Type: "select", Required: true, Options: []string{"Laptop / Máy tính", "Màn hình làm việc", "Bàn phím & Chuột", "Tai nghe", "Khác"}},
+				{ID: "purpose", Label: "Mục đích sử dụng", Type: "textarea", Required: true, Placeholder: "Lý do và nhu cầu cấp thiết bị..."},
+			},
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
+		{
+			ID:           id.New(),
+			TenantID:     tenantID,
+			Name:         "Đề xuất chung",
+			Description:  "Gửi đề xuất, kiến nghị hoặc sáng kiến tới ban quản trị",
+			Icon:         "lightbulb",
+			GroupName:    "Chung",
+			ApproverType: "admin",
+			ApproverIDs:  []string{},
+			Active:       true,
+			FormSchema: []FormField{
+				{ID: "content", Label: "Nội dung đề xuất", Type: "textarea", Required: true, Placeholder: "Chi tiết nội dung đề xuất..."},
+			},
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		},
+	}
+
+	for _, d := range defaults {
+		if err := s.insertDefinition(ctx, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *store) insertRequest(ctx context.Context, r Request) error {
+	dataBytes, err := json.Marshal(r.FormData)
+	if err != nil {
+		dataBytes = []byte("{}")
+	}
+	_, err = s.db.Exec(ctx, `
+		INSERT INTO approval_requests (id, tenant_id, definition_id, applicant_id, title, form_data, status, current_step, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	`, r.ID, r.TenantID, r.DefinitionID, r.ApplicantID, r.Title, dataBytes, r.Status, r.CurrentStep, r.CreatedAt, r.UpdatedAt)
+	return err
+}
+
+func (s *store) requestByID(ctx context.Context, tenantID, id string) (Request, error) {
+	var r Request
+	var dataBytes []byte
+	err := s.db.QueryRow(ctx, `
+		SELECT req.id, req.tenant_id, req.definition_id, def.name, req.applicant_id, COALESCE(u.display_name, req.applicant_id),
+		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at
+		FROM approval_requests req
+		JOIN approval_definitions def ON def.id = req.definition_id
+		JOIN users u ON u.id = req.applicant_id
+		WHERE req.tenant_id = $1 AND req.id = $2
+	`, tenantID, id).Scan(&r.ID, &r.TenantID, &r.DefinitionID, &r.DefinitionName, &r.ApplicantID, &r.ApplicantName,
+		&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Request{}, apperr.NotFound
+	}
+	if err != nil {
+		return Request{}, err
+	}
+	_ = json.Unmarshal(dataBytes, &r.FormData)
+
+	timeline, err := s.timelineForRequest(ctx, tenantID, id)
+	if err == nil {
+		r.Timeline = timeline
+	}
+	return r, nil
+}
+
+func (s *store) requests(ctx context.Context, tenantID, applicantID string, status string, tab string, isAdmin bool) ([]Request, error) {
+	query := `
+		SELECT req.id, req.tenant_id, req.definition_id, def.name, req.applicant_id, COALESCE(u.display_name, req.applicant_id),
+		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at
+		FROM approval_requests req
+		JOIN approval_definitions def ON def.id = req.definition_id
+		JOIN users u ON u.id = req.applicant_id
+		WHERE req.tenant_id = $1
+	`
+	args := []any{tenantID}
+
+	if tab == "mine" {
+		args = append(args, applicantID)
+		query += ` AND req.applicant_id = $` + strconv.Itoa(len(args))
+	} else if tab == "pending" {
+		// Pending requests where user can act
+		query += ` AND req.status = 'pending'`
+		if !isAdmin {
+			args = append(args, applicantID)
+			// Only requests the user is a designated approver of (admins see all, handled above)
+			query += ` AND $` + strconv.Itoa(len(args)) + ` = ANY(def.approver_ids)`
+		}
+	} else if !isAdmin {
+		// Normal members in all view only see their own
+		args = append(args, applicantID)
+		query += ` AND req.applicant_id = $` + strconv.Itoa(len(args))
+	}
+
+	if status != "" {
+		args = append(args, status)
+		query += ` AND req.status = $` + strconv.Itoa(len(args))
+	}
+
+	query += ` ORDER BY req.created_at DESC LIMIT 100`
+
+	rows, err := s.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]Request, 0)
+	for rows.Next() {
+		var r Request
+		var dataBytes []byte
+		if err := rows.Scan(&r.ID, &r.TenantID, &r.DefinitionID, &r.DefinitionName, &r.ApplicantID, &r.ApplicantName,
+			&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(dataBytes, &r.FormData)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) insertTimeline(ctx context.Context, item TimelineItem) error {
+	_, err := s.db.Exec(ctx, `
+		INSERT INTO approval_timeline (id, tenant_id, request_id, actor_id, action, comment, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`, item.ID, item.TenantID, item.RequestID, item.ActorID, item.Action, item.Comment, item.CreatedAt)
+	return err
+}
+
+func (s *store) transitionFromPending(ctx context.Context, tenantID, id, status string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `
+		UPDATE approval_requests SET status = $3, updated_at = now()
+		WHERE id = $1 AND tenant_id = $2 AND status = 'pending'
+	`, id, tenantID, status)
+	return err == nil && tag.RowsAffected() == 1, err
+}
+
+func (s *store) timelineForRequest(ctx context.Context, tenantID, requestID string) ([]TimelineItem, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT tl.id, tl.tenant_id, tl.request_id, tl.actor_id, COALESCE(u.display_name, tl.actor_id), tl.action, tl.comment, tl.created_at
+		FROM approval_timeline tl
+		JOIN users u ON u.id = tl.actor_id
+		WHERE tl.tenant_id = $1 AND tl.request_id = $2
+		ORDER BY tl.created_at ASC
+	`, tenantID, requestID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]TimelineItem, 0)
+	for rows.Next() {
+		var item TimelineItem
+		if err := rows.Scan(&item.ID, &item.TenantID, &item.RequestID, &item.ActorID, &item.ActorName, &item.Action, &item.Comment, &item.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}

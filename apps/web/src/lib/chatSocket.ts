@@ -1,0 +1,84 @@
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useActiveWorkspace } from "./activeWorkspace";
+import { msgKey, type Message } from "./chat";
+
+// Empty VITE_API_BASE_URL = same-origin deploy (single container).
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080") || window.location.origin;
+
+type Envelope = {
+  type: "message.created" | "message.updated" | "message.deleted" | "reaction" | "typing" | "read";
+  conversation_id: string;
+  data: unknown;
+};
+
+// useChatSocket keeps one websocket open for the active workspace and folds
+// incoming events into the react-query cache so open views update live.
+export function useChatSocket() {
+  const ws = useActiveWorkspace((s) => s.id);
+  const qc = useQueryClient();
+
+  useEffect(() => {
+    if (!ws) return;
+    const url = `${API_BASE.replace(/^http/, "ws")}/api/v1/ws?workspace=${encodeURIComponent(ws)}`;
+    let socket: WebSocket | null = null;
+    let closed = false;
+    let retry = 0;
+
+    const connect = () => {
+      socket = new WebSocket(url);
+      socket.onopen = () => (retry = 0);
+      socket.onclose = () => {
+        if (closed) return;
+        retry = Math.min(retry + 1, 6);
+        setTimeout(connect, 500 * 2 ** retry);
+      };
+      socket.onmessage = (ev) => {
+        let env: Envelope;
+        try {
+          env = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        apply(env);
+      };
+    };
+
+    const apply = (env: Envelope) => {
+      const key = msgKey(env.conversation_id);
+      if (env.type === "message.created") {
+        const m = env.data as Message;
+        qc.setQueryData<Message[]>(key, (prev) =>
+          prev?.some((x) => x.id === m.id) ? prev : [...(prev ?? []), m],
+        );
+        qc.invalidateQueries({ queryKey: ["conversations", ws] });
+      } else if (env.type === "message.updated") {
+        const m = env.data as Message;
+        qc.setQueryData<Message[]>(key, (prev) => prev?.map((x) => (x.id === m.id ? m : x)));
+      } else if (env.type === "message.deleted") {
+        const id = (env.data as { id: string }).id;
+        qc.setQueryData<Message[]>(key, (prev) =>
+          prev?.map((x) => (x.id === id ? { ...x, content: "", deleted_at: new Date().toISOString() } : x)),
+        );
+      } else if (env.type === "reaction") {
+        const d = env.data as { message_id: string; emoji: string; user_id: string; added: boolean };
+        qc.setQueryData<Message[]>(key, (prev) =>
+          prev?.map((x) => {
+            if (x.id !== d.message_id) return x;
+            const rs = (x.reactions ?? []).filter(
+              (r) => !(r.emoji === d.emoji && r.user_id === d.user_id),
+            );
+            if (d.added) rs.push({ emoji: d.emoji, user_id: d.user_id });
+            return { ...x, reactions: rs };
+          }),
+        );
+      }
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      socket?.close();
+    };
+  }, [ws, qc]);
+}

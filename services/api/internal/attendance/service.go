@@ -1,0 +1,373 @@
+// Package attendance is Lạc Attendance: geofenced clock in/out. A position is
+// always required; inside a zone the clock is one tap, outside it a photo and a
+// reason are mandatory and the record is queued for manager review.
+package attendance
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+	_ "time/tzdata" // runtime image may lack /usr/share/zoneinfo
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/id"
+	"github.com/lark-platform/api/shared/pglock"
+	"github.com/lark-platform/api/shared/reqctx"
+)
+
+// Files verifies that uploaded photos exist and are ready (files.Service).
+type Files interface {
+	AllReady(ctx context.Context, fileIDs []string) (bool, error)
+}
+
+// Notifier writes idempotent inbox notifications (adapter in app.go).
+type Notifier interface {
+	Notify(ctx context.Context, tenantID string, userIDs []string, key, typ, title, body, resourceID string, data map[string]any) error
+}
+
+type Service struct {
+	pool   *pgxpool.Pool
+	store  *store
+	files  Files
+	notify Notifier
+	loc    *time.Location
+}
+
+const (
+	maxAccuracyM = 150.0
+	maxZones     = 50
+	remindAfter  = 18*time.Hour + 30*time.Minute // local time of day
+)
+
+func (s *Service) isAdmin(ctx context.Context) bool {
+	t, _ := reqctx.TenantFrom(ctx)
+	return t.Role == "OWNER" || t.Role == "ADMIN"
+}
+
+func (s *Service) dayBounds(t time.Time) (time.Time, time.Time) {
+	l := t.In(s.loc)
+	start := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, s.loc)
+	return start, start.AddDate(0, 0, 1)
+}
+
+func wrap(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ae *apperr.Error
+	if errors.As(err, &ae) {
+		return err
+	}
+	return apperr.Internal.WithCause(err)
+}
+
+// ── zones ──────────────────────────────────────────────────────────────────
+
+func (s *Service) Zones(ctx context.Context) ([]Zone, error) {
+	zs, err := s.store.zones(ctx, reqctx.TenantID(ctx))
+	return zs, wrap(err)
+}
+
+func validZone(z *Zone) error {
+	z.Name = strings.TrimSpace(z.Name)
+	if z.Name == "" {
+		return apperr.Validation.WithFields(map[string]any{"name": "required"})
+	}
+	return nil
+}
+
+func (s *Service) CreateZone(ctx context.Context, z Zone) (Zone, error) {
+	if !s.isAdmin(ctx) {
+		return Zone{}, apperr.Forbidden
+	}
+	if err := validZone(&z); err != nil {
+		return Zone{}, err
+	}
+	existing, err := s.store.zones(ctx, reqctx.TenantID(ctx))
+	if err != nil {
+		return Zone{}, wrap(err)
+	}
+	if len(existing) >= maxZones {
+		return Zone{}, apperr.Validation.WithFields(map[string]any{"zones": "at most 50"})
+	}
+	z.ID, z.TenantID = id.New(), reqctx.TenantID(ctx)
+	return z, wrap(s.store.insertZone(ctx, z))
+}
+
+func (s *Service) UpdateZone(ctx context.Context, z Zone) (Zone, error) {
+	if !s.isAdmin(ctx) {
+		return Zone{}, apperr.Forbidden
+	}
+	if err := validZone(&z); err != nil {
+		return Zone{}, err
+	}
+	z.TenantID = reqctx.TenantID(ctx)
+	return z, wrap(s.store.updateZone(ctx, z))
+}
+
+func (s *Service) DeleteZone(ctx context.Context, zoneID string) error {
+	if !s.isAdmin(ctx) {
+		return apperr.Forbidden
+	}
+	return wrap(s.store.deleteZone(ctx, reqctx.TenantID(ctx), zoneID))
+}
+
+// ── clocking ───────────────────────────────────────────────────────────────
+
+type ClockInput struct {
+	Kind        string
+	Lat, Lng    float64
+	AccuracyM   float64
+	PhotoFileID string
+	Reason      string
+}
+
+func (s *Service) Clock(ctx context.Context, in ClockInput) (Record, error) {
+	tid, uid := reqctx.TenantID(ctx), reqctx.UserID(ctx)
+	if in.AccuracyM <= 0 || in.AccuracyM > maxAccuracyM {
+		return Record{}, apperr.Validation.WithFields(map[string]any{"accuracy_m": "location too imprecise, move outdoors and retry"})
+	}
+	now := time.Now()
+	from, to := s.dayBounds(now)
+
+	var rec Record
+	// Records must alternate in/out. Reading the last record and inserting the next one is a
+	// check-then-write, so it runs under a per-user lock: two simultaneous "in" taps cannot both pass.
+	err := pglock.Tx(ctx, s.pool, "att:"+tid+":"+uid, func(tx pgx.Tx) error {
+		st := s.store.with(tx)
+		today, err := st.records(ctx, tid, uid, from, to)
+		if err != nil {
+			return wrap(err)
+		}
+		last := ""
+		if n := len(today); n > 0 {
+			last = today[n-1].Kind
+		}
+		if in.Kind == "in" && last == "in" {
+			return apperr.Conflict.WithFields(map[string]any{"kind": "already clocked in"})
+		}
+		if in.Kind == "out" && last != "in" {
+			return apperr.Conflict.WithFields(map[string]any{"kind": "not clocked in"})
+		}
+
+		zones, err := st.zones(ctx, tid)
+		if err != nil {
+			return wrap(err)
+		}
+		z, dist, inside, found := nearest(zones, in.Lat, in.Lng)
+
+		rec = Record{
+			ID: id.New(), TenantID: tid, UserID: uid, Kind: in.Kind, At: now, Lat: in.Lat, Lng: in.Lng,
+			AccuracyM: in.AccuracyM, InsideZone: inside, Status: "ok",
+		}
+		if found {
+			rec.ZoneID, rec.DistanceM = &z.ID, &dist
+		}
+		if !inside {
+			reason := strings.TrimSpace(in.Reason)
+			if len([]rune(reason)) < 3 {
+				return apperr.Validation.WithFields(map[string]any{"reason": "required outside a zone"})
+			}
+			if in.PhotoFileID == "" {
+				return apperr.Validation.WithFields(map[string]any{"photo_file_id": "required outside a zone"})
+			}
+			if ok, err := s.files.AllReady(ctx, []string{in.PhotoFileID}); err != nil || !ok {
+				return apperr.Validation.WithFields(map[string]any{"photo_file_id": "photo not uploaded"})
+			}
+			rec.Reason, rec.PhotoFileID, rec.Status = reason, &in.PhotoFileID, "pending"
+		}
+		return wrap(st.insertRecord(ctx, rec))
+	})
+	if err != nil {
+		return Record{}, wrap(err)
+	}
+	if rec.Status == "pending" && s.notify != nil {
+		if mgrs, err := s.store.managers(ctx, tid); err == nil {
+			_ = s.notify.Notify(ctx, tid, mgrs, "att-pending:"+rec.ID, "attendance.pending",
+				"Chấm công ngoài khu vực", rec.Reason, rec.ID, map[string]any{"record_id": rec.ID, "user_id": uid})
+		}
+	}
+	return s.store.byID(ctx, tid, rec.ID)
+}
+
+type TodayView struct {
+	Records []Record
+	Zones   []Zone
+}
+
+func (s *Service) Today(ctx context.Context) (TodayView, error) {
+	tid := reqctx.TenantID(ctx)
+	from, to := s.dayBounds(time.Now())
+	recs, err := s.store.records(ctx, tid, reqctx.UserID(ctx), from, to)
+	if err != nil {
+		return TodayView{}, wrap(err)
+	}
+	zs, err := s.store.zones(ctx, tid)
+	if err != nil {
+		return TodayView{}, wrap(err)
+	}
+	return TodayView{Records: recs, Zones: zs}, nil
+}
+
+func (s *Service) monthBounds(month string) (time.Time, time.Time, error) {
+	t, err := time.ParseInLocation("2006-01", month, s.loc)
+	if err != nil {
+		return time.Time{}, time.Time{}, apperr.Validation.WithFields(map[string]any{"month": "YYYY-MM"})
+	}
+	return t, t.AddDate(0, 1, 0), nil
+}
+
+func (s *Service) Records(ctx context.Context, month string) ([]Record, error) {
+	return s.RecordsForUser(ctx, reqctx.UserID(ctx), month)
+}
+
+func (s *Service) RecordsForUser(ctx context.Context, targetUserID, month string) ([]Record, error) {
+	if !s.isAdmin(ctx) && targetUserID != reqctx.UserID(ctx) {
+		return nil, apperr.Forbidden
+	}
+	from, to, err := s.monthBounds(month)
+	if err != nil {
+		return nil, err
+	}
+	recs, err := s.store.records(ctx, reqctx.TenantID(ctx), targetUserID, from, to)
+	return recs, wrap(err)
+}
+
+func (s *Service) AdminSummary(ctx context.Context, month string) ([]EmployeeSummary, error) {
+	if !s.isAdmin(ctx) {
+		return nil, apperr.Forbidden
+	}
+	from, to, err := s.monthBounds(month)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.store.employeeSummaries(ctx, reqctx.TenantID(ctx), from, to)
+	return res, wrap(err)
+}
+
+type Report struct {
+	Month        string
+	DaysWorked   int
+	OutsideZone  int
+	Pending      int
+	Rejected     int
+	MissingClock int // days with a clock-in but no clock-out
+}
+
+func (s *Service) Report(ctx context.Context, month string) (Report, error) {
+	recs, err := s.Records(ctx, month)
+	if err != nil {
+		return Report{}, err
+	}
+	rp := Report{Month: month}
+	type day struct{ in, out bool }
+	days := map[string]*day{}
+	for _, r := range recs {
+		k := r.At.In(s.loc).Format("2006-01-02")
+		d := days[k]
+		if d == nil {
+			d = &day{}
+			days[k] = d
+		}
+		if r.Kind == "in" {
+			d.in = true
+		} else {
+			d.out = true
+		}
+		if !r.InsideZone {
+			rp.OutsideZone++
+		}
+		switch r.Status {
+		case "pending":
+			rp.Pending++
+		case "rejected":
+			rp.Rejected++
+		}
+	}
+	for _, d := range days {
+		if d.in {
+			rp.DaysWorked++
+			if !d.out {
+				rp.MissingClock++
+			}
+		}
+	}
+	return rp, nil
+}
+
+// ── review (admin) ─────────────────────────────────────────────────────────
+
+func (s *Service) Pending(ctx context.Context) ([]Record, error) {
+	if !s.isAdmin(ctx) {
+		return nil, apperr.Forbidden
+	}
+	recs, err := s.store.pending(ctx, reqctx.TenantID(ctx))
+	return recs, wrap(err)
+}
+
+func (s *Service) Review(ctx context.Context, recordID, decision, note string) (Record, error) {
+	if !s.isAdmin(ctx) {
+		return Record{}, apperr.Forbidden
+	}
+	status := map[string]string{"approve": "approved", "reject": "rejected"}[decision]
+	if status == "" {
+		return Record{}, apperr.Validation.WithFields(map[string]any{"decision": "approve|reject"})
+	}
+	tid := reqctx.TenantID(ctx)
+	rec, err := s.store.byID(ctx, tid, recordID)
+	if err != nil {
+		return Record{}, wrap(err)
+	}
+	if err := s.store.review(ctx, tid, recordID, reqctx.UserID(ctx), status, strings.TrimSpace(note)); err != nil {
+		return Record{}, wrap(err)
+	}
+	if s.notify != nil {
+		title := "Chấm công đã được duyệt"
+		if status == "rejected" {
+			title = "Chấm công bị từ chối"
+		}
+		_ = s.notify.Notify(ctx, tid, []string{rec.UserID}, "att-review:"+recordID, "attendance."+status, title, note, recordID, nil)
+	}
+	return s.store.byID(ctx, tid, recordID)
+}
+
+// ── reminders ──────────────────────────────────────────────────────────────
+
+// RunReminders nudges users who clocked in today but not out, once per day,
+// after 18:30 local time.
+func (s *Service) RunReminders(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.remindOnce(ctx, time.Now())
+		}
+	}
+}
+
+func (s *Service) remindOnce(ctx context.Context, now time.Time) {
+	from, to := s.dayBounds(now)
+	if now.Sub(from) < remindAfter || s.notify == nil {
+		return
+	}
+	open, err := s.store.openShifts(ctx, from, to)
+	if err != nil {
+		slog.Warn("attendance reminders", "err", err)
+		return
+	}
+	date := from.Format("2006-01-02")
+	for _, o := range open {
+		key := fmt.Sprintf("att-out:%s:%s", o.UserID, date)
+		_ = s.notify.Notify(ctx, o.TenantID, []string{o.UserID}, key, "attendance.reminder",
+			"Nhắc chấm công ra", "Cảm ơn bạn đã làm việc chăm chỉ. Đừng quên chấm công ra.", "", nil)
+	}
+}

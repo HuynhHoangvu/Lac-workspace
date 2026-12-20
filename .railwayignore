@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+**/dist
+backups
+_local
+tmp
+apps/mobile
+.git
+.vercel
+.env
+.env.*
+*.pdf
+*.dump

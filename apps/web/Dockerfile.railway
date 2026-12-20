@@ -1,0 +1,17 @@
+# Railway web: static bundle + same-origin proxy to the API and the realtime sidecar,
+# so cookies and WebSockets work without cross-site tricks. Build context = apps/web.
+FROM node:20-alpine AS build
+WORKDIR /app
+RUN npm install -g pnpm@9.15.0
+COPY package.json pnpm-lock.yaml* ./
+RUN pnpm install --no-frozen-lockfile
+COPY . .
+ARG VITE_API_BASE_URL
+ARG VITE_REALTIME_URL
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL VITE_REALTIME_URL=$VITE_REALTIME_URL
+RUN pnpm build
+
+FROM nginx:1.27-alpine
+# nginx substitutes ${PORT}, ${API_UPSTREAM}, ${REALTIME_UPSTREAM} from the environment at start.
+COPY nginx.railway.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist /usr/share/nginx/html

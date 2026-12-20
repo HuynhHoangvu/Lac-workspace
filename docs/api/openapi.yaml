@@ -1,0 +1,4450 @@
+openapi: 3.1.0
+info:
+  title: Lạc Workspace API
+  version: 0.1.0
+  description: >
+    Phase 1 surface: authentication, current user, workspaces, members,
+    invitations, departments. Response envelope is { data, meta } on success and
+    { error: { code, message, fields? } } on failure.
+servers:
+  - url: http://localhost:8080/api/v1
+
+tags:
+  - name: auth
+  - name: me
+  - name: workspaces
+  - name: members
+  - name: departments
+  - name: mobile-auth
+  - name: notifications
+  - name: calendar
+    description: Calendar (docs/CALENDAR.md). Session cookie + X-Workspace-Id; bearer scope calendar.read / calendar.write.
+  - name: admin
+    description: Admin Console (docs/ADMIN_CONSOLE.md). Session cookie + X-Workspace-Id.
+  - name: attendance
+    description: Attendance & GPS Geofencing (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+  - name: approval
+    description: Approval Workflows (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+  - name: forms
+    description: Forms & Surveys (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+  - name: minutes
+    description: Meeting Minutes & AI Smart Notes (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+  - name: okr
+    description: OKR Objectives & Key Results (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+  - name: slides
+    description: Visual Presentation Slides (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+  - name: meegle
+    description: Projects & Agile Kanban Board (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+  - name: webinar
+    description: Enterprise Webinars & Live Stage (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+  - name: email
+    description: Enterprise Webmail & Communications (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+  - name: rooms
+    description: Meeting Room Booking & Resource Scheduling (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, name]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                name: { type: string }
+      responses:
+        "201": { $ref: "#/components/responses/User" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      security: []
+      description: On success sets the `lark_session` HttpOnly cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      responses: { "204": { description: session revoked } }
+
+  /auth/token:
+    post:
+      tags: [mobile-auth]
+      security: []
+      description: Issue a short-lived access token and rotating refresh token for a mobile device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+                device_label: { type: string, maxLength: 120 }
+      responses:
+        "200": { description: mobile token pair }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /auth/refresh:
+    post:
+      tags: [mobile-auth]
+      security: []
+      description: Rotate a refresh token. The submitted token becomes invalid immediately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties: { refresh_token: { type: string } }
+      responses:
+        "200": { description: rotated mobile token pair }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /auth/token/revoke:
+    post:
+      tags: [mobile-auth]
+      security: [{ bearer: [] }]
+      responses: { "204": { description: current mobile session revoked } }
+
+  /auth/sessions:
+    get:
+      tags: [mobile-auth]
+      responses: { "200": { description: mobile device sessions for the current user } }
+
+  /auth/sessions/{sessionID}:
+    delete:
+      tags: [mobile-auth]
+      parameters:
+        - { name: sessionID, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: device session revoked }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /notifications:
+    get:
+      tags: [notifications]
+      parameters:
+        - { name: before, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+      responses: { "200": { description: current user's workspace notification inbox } }
+
+  /notifications/unread-count:
+    get:
+      tags: [notifications]
+      responses: { "200": { description: unread notification count } }
+
+  /notifications/{notificationID}/read:
+    post:
+      tags: [notifications]
+      parameters:
+        - { name: notificationID, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: notification marked read }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /notifications/read-all:
+    post:
+      tags: [notifications]
+      responses: { "204": { description: all workspace notifications marked read } }
+
+  /notifications/preferences:
+    get:
+      tags: [notifications]
+      responses: { "200": { description: current workspace notification preferences } }
+    patch:
+      tags: [notifications]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [in_app_messages, push_messages, email_digest]
+              properties:
+                in_app_messages: { type: boolean }
+                push_messages: { type: boolean }
+                email_digest: { type: string, enum: [none, daily, weekly] }
+      responses: { "200": { description: updated notification preferences } }
+
+  /notifications/devices:
+    get:
+      tags: [notifications]
+      responses: { "200": { description: registered push devices for the current user } }
+    post:
+      tags: [notifications]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [platform, provider, push_token]
+              properties:
+                platform: { type: string, enum: [ios, android, web] }
+                provider: { type: string, enum: [apns, fcm, webpush] }
+                push_token: { type: string }
+                device_label: { type: string, maxLength: 120 }
+      responses: { "200": { description: registered or refreshed push device } }
+
+  /notifications/devices/{deviceID}:
+    delete:
+      tags: [notifications]
+      parameters:
+        - { name: deviceID, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: push device revoked }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /auth/verify-email:
+    post:
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [token], properties: { token: { type: string } } }
+      responses:
+        "204": { description: verified }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /auth/password/forgot:
+    post:
+      tags: [auth]
+      security: []
+      description: Always returns 204 (no account enumeration).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email], properties: { email: { type: string, format: email } } }
+      responses: { "204": { description: accepted } }
+
+  /auth/password/reset:
+    post:
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 8 }
+      responses:
+        "204": { description: password changed }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /auth/providers:
+    get:
+      tags: [auth]
+      security: []
+      description: Which external login providers are configured.
+      responses:
+        "200":
+          description: provider flags
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties: { google: { type: boolean } }
+
+  /auth/oauth/{provider}:
+    get:
+      tags: [auth]
+      security: []
+      description: >
+        Redirects (302) to the provider consent screen. Returns 501 when the
+        provider is not configured. `provider` is currently only `google`.
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [google] } }
+      responses:
+        "302": { description: redirect to provider }
+        "501": { $ref: "#/components/responses/Error" }
+
+  /auth/oauth/{provider}/callback:
+    get:
+      tags: [auth]
+      security: []
+      description: >
+        Provider redirect target. Validates state, exchanges the code, provisions
+        or links the local account, sets the session cookie, then redirects to
+        the web app.
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string, enum: [google] } }
+        - { name: code, in: query, required: true, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+      responses:
+        "302": { description: redirect to web app with session cookie set }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /me:
+    get:
+      tags: [me]
+      responses: { "200": { $ref: "#/components/responses/User" } }
+    patch:
+      tags: [me]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                avatar_url: { type: string, format: uri, nullable: true }
+      responses: { "200": { $ref: "#/components/responses/User" } }
+
+  /workspaces:
+    get:
+      tags: [workspaces]
+      responses:
+        "200":
+          description: workspaces the caller belongs to
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Tenant" } }
+    post:
+      tags: [workspaces]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name: { type: string }
+                slug: { type: string, pattern: "^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$" }
+      responses:
+        "201": { $ref: "#/components/responses/Tenant" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /workspaces/{workspaceID}:
+    parameters: [{ $ref: "#/components/parameters/workspaceID" }]
+    get:
+      tags: [workspaces]
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [workspaces]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                logo_url: { type: string, format: uri, nullable: true }
+      responses:
+        "200": { $ref: "#/components/responses/Tenant" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /workspaces/{workspaceID}/members:
+    parameters: [{ $ref: "#/components/parameters/workspaceID" }]
+    get:
+      tags: [members]
+      responses:
+        "200":
+          description: member list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Member" } }
+
+  /workspaces/{workspaceID}/invitations:
+    parameters: [{ $ref: "#/components/parameters/workspaceID" }]
+    post:
+      tags: [members]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email }
+                role: { type: string, enum: [ADMIN, MEMBER, GUEST] }
+      responses:
+        "201": { description: invitation created }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /workspaces/{workspaceID}/members/{userID}:
+    parameters:
+      - { $ref: "#/components/parameters/workspaceID" }
+      - { name: userID, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [members]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties: { role: { type: string, enum: [OWNER, ADMIN, MEMBER, GUEST] } }
+      responses:
+        "204": { description: role changed }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { description: would remove last owner }
+    delete:
+      tags: [members]
+      responses:
+        "204": { description: member removed }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /invitations/{token}/accept:
+    post:
+      tags: [members]
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: joined
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: object, properties: { workspace_id: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /workspaces/{workspaceID}/departments:
+    parameters: [{ $ref: "#/components/parameters/workspaceID" }]
+    get:
+      tags: [departments]
+      responses:
+        "200":
+          description: department tree (flat, ordered by path)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Department" } }
+    post:
+      tags: [departments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                parent_id: { type: string, nullable: true }
+      responses:
+        "201": { $ref: "#/components/responses/Department" }
+
+  /workspaces/{workspaceID}/departments/{deptID}:
+    parameters:
+      - { $ref: "#/components/parameters/workspaceID" }
+      - { name: deptID, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [departments]
+      description: >
+        Rename and/or reparent. `reparent=false` (default) leaves the parent
+        untouched. `reparent=true` with `parent_id=null` moves to root; with an
+        id moves under that department. A move under the node's own subtree is
+        rejected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                reparent: { type: boolean, default: false }
+                parent_id: { type: string, nullable: true }
+      responses:
+        "200": { $ref: "#/components/responses/Department" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [departments]
+      description: Delete a department with no child departments (409 otherwise). Needs department.manage.
+      responses:
+        "204": { description: deleted }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /workspaces/{workspaceID}/departments/{deptID}/members:
+    parameters:
+      - { $ref: "#/components/parameters/workspaceID" }
+      - { name: deptID, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [departments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [user_id], properties: { user_id: { type: string } } }
+      responses:
+        "204": { description: assigned }
+
+  /workspaces/{workspaceID}/departments/{deptID}/members/{userID}:
+    parameters:
+      - { $ref: "#/components/parameters/workspaceID" }
+      - { name: deptID, in: path, required: true, schema: { type: string } }
+      - { name: userID, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [departments]
+      responses:
+        "204": { description: removed from the department }
+
+  /workspaces/{workspaceID}/department-members:
+    parameters: [{ $ref: "#/components/parameters/workspaceID" }]
+    get:
+      tags: [departments]
+      responses:
+        "200":
+          description: department ↔ user links
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { type: object, properties: { department_id: { type: string }, user_id: { type: string } } }
+
+  # ── Files (blueprint §21). All require the session cookie + X-Workspace-Id. ──
+  /files:
+    post:
+      tags: [files]
+      description: Record a pending file and get a presigned PUT URL to upload to.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, size_bytes]
+              properties:
+                filename: { type: string }
+                content_type: { type: string }
+                size_bytes: { type: integer, minimum: 1, maximum: 104857600 }
+      responses:
+        "201":
+          description: pending file + upload target
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      file: { $ref: "#/components/schemas/File" }
+                      upload_url: { type: string }
+                      method: { type: string, enum: [PUT] }
+  /files/{fileID}/confirm:
+    post:
+      tags: [files]
+      parameters: [{ name: fileID, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { size_bytes: { type: integer } } }
+      responses:
+        "200": { description: file marked ready, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/File" } } } } } }
+  /files/{fileID}:
+    get:
+      tags: [files]
+      parameters: [{ name: fileID, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: metadata + presigned download URL (when ready)
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { $ref: "#/components/schemas/File" } } }
+
+  # ── Messenger (blueprint §11-12). Session cookie + X-Workspace-Id. ──────────
+  /conversations:
+    get:
+      tags: [chat]
+      responses:
+        "200":
+          description: conversations the caller is a member of, with unread counts
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Conversation" } } } }
+    post:
+      tags: [chat]
+      description: >
+        DIRECT needs `user_id` and is deduplicated per pair. GROUP/CHANNEL need
+        `title` and optional `member_ids` (all must be workspace members).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type: { type: string, enum: [DIRECT, GROUP, CHANNEL] }
+                user_id: { type: string }
+                title: { type: string }
+                member_ids: { type: array, items: { type: string } }
+      responses:
+        "201": { description: conversation, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Conversation" } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /conversations/{convID}/messages:
+    parameters: [{ name: convID, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [chat]
+      description: Newest-first, keyset paginated. `before` = a message id; `limit` <= 100.
+      parameters:
+        - { name: before, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 100 } }
+      responses:
+        "200":
+          description: page of messages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Message" } }
+                  meta: { type: object, properties: { next_before: { type: string }, count: { type: integer } } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content: { type: string }
+                type: { type: string, enum: [TEXT, IMAGE, FILE, CODE, LINK, CARD] }
+                parent_message_id: { type: string, nullable: true }
+                file_ids: { type: array, items: { type: string } }
+      responses:
+        "201": { description: created message, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Message" } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /conversations/{convID}/read:
+    post:
+      tags: [chat]
+      parameters: [{ name: convID, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [message_id], properties: { message_id: { type: string } } }
+      responses: { "204": { description: read pointer advanced } }
+  /conversations/{convID}/typing:
+    post:
+      tags: [chat]
+      parameters: [{ name: convID, in: path, required: true, schema: { type: string } }]
+      responses: { "204": { description: typing broadcast to other members } }
+  /messages/{msgID}:
+    parameters: [{ name: msgID, in: path, required: true, schema: { type: string } }]
+    patch:
+      tags: [chat]
+      description: Sender only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [content], properties: { content: { type: string } } }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Message" } } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      description: Sender or a conversation admin. Soft delete.
+      responses:
+        "204": { description: deleted }
+        "403": { $ref: "#/components/responses/Error" }
+  /messages/{msgID}/reactions:
+    parameters: [{ name: msgID, in: path, required: true, schema: { type: string } }]
+    post:
+      tags: [chat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [emoji], properties: { emoji: { type: string } } }
+      responses: { "204": { description: reaction added } }
+    delete:
+      tags: [chat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [emoji], properties: { emoji: { type: string } } }
+      responses: { "204": { description: reaction removed } }
+  /ws:
+    get:
+      tags: [chat]
+      description: >
+        WebSocket upgrade. Auth via the session cookie; workspace via
+        `?workspace=<id>` (custom headers aren't possible on WS). Server pushes
+        JSON envelopes `{type, conversation_id, tenant_id, data}` for
+        message.created / message.updated / message.deleted / reaction / typing /
+        read. Client may send `{op:"send"|"typing"|"read"|"subscribe", ...}`
+        frames — each is authorization-checked server-side.
+      parameters:
+        - { name: workspace, in: query, required: true, schema: { type: string } }
+      responses:
+        "101": { description: switching protocols }
+
+  # ── Docs + Wiki (blueprint §13-16, §20). Session cookie + X-Workspace-Id. ───
+  /wiki/spaces:
+    get:
+      tags: [docs]
+      responses:
+        "200": { description: spaces, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/WikiSpace" } } } } } } }
+    post:
+      tags: [docs]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string }, icon: { type: string } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/WikiSpace" } } } } } }
+  /documents:
+    get:
+      tags: [docs]
+      description: Flat list the caller may read; build the tree from parent_id. `space_id` empty = personal top level.
+      parameters:
+        - { name: space_id, in: query, schema: { type: string } }
+      responses:
+        "200": { description: documents, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Document" } } } } } } }
+    post:
+      tags: [docs]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                icon: { type: string }
+                space_id: { type: string, nullable: true }
+                parent_id: { type: string, nullable: true }
+                visibility: { type: string, enum: [workspace, private] }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Document" } } } } } }
+  /documents/{docID}:
+    parameters: [{ name: docID, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [docs]
+      responses:
+        "200": { description: document, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Document" } } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [docs]
+      description: Rename / re-icon; visibility change is creator or workspace admin only.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                icon: { type: string }
+                visibility: { type: string, enum: [workspace, private] }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Document" } } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [docs]
+      description: Archive (soft delete).
+      responses:
+        "204": { description: archived }
+  /documents/{docID}/content:
+    put:
+      tags: [docs]
+      description: Non-realtime save. Updates the search text; optional base64 Yjs snapshot.
+      parameters: [{ name: docID, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { text: { type: string }, ydoc_state_b64: { type: string } } }
+      responses:
+        "204": { description: saved }
+        "403": { $ref: "#/components/responses/Error" }
+  /documents/{docID}/permissions:
+    post:
+      tags: [docs]
+      description: Grant a user read/write on a document (creator or workspace admin).
+      parameters: [{ name: docID, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [user_id, action], properties: { user_id: { type: string }, action: { type: string, enum: [read, write] } } }
+      responses:
+        "204": { description: granted }
+        "403": { $ref: "#/components/responses/Error" }
+  /documents/{docID}/collab-token:
+    post:
+      tags: [docs]
+      description: >
+        Mint a short-lived token (Redis, ~12h) for the realtime sidecar. The
+        response also carries the sidecar's ws URL. `can_write` is baked into the
+        token from the caller's access at issue time.
+      parameters: [{ name: docID, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: token
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { token: { type: string }, sidecar_url: { type: string } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /search:
+    get:
+      tags: [docs]
+      description: Postgres full-text search over documents, filtered by the caller's visibility/grants.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 50 } }
+      responses:
+        "200":
+          description: ranked hits
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/Document" }
+                        - { type: object, properties: { rank: { type: number } } }
+  /internal/collab/verify:
+    post:
+      tags: [docs]
+      security: []
+      description: Sidecar-only. Validates a collab token (does not consume it).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [token], properties: { token: { type: string } } }
+      responses:
+        "200":
+          description: claims
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      user_id: { type: string }
+                      document_id: { type: string }
+                      tenant_id: { type: string }
+                      can_write: { type: boolean }
+        "401": { $ref: "#/components/responses/Error" }
+  /internal/collab/doc:
+    get:
+      tags: [docs]
+      security: []
+      description: Sidecar-only. Latest Yjs snapshot for the token's document (204 when none).
+      parameters: [{ name: token, in: query, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: raw Yjs state, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "204": { description: no snapshot yet }
+    put:
+      tags: [docs]
+      security: []
+      description: Sidecar-only. Persist a Yjs snapshot (token must carry can_write).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, ydoc_state_b64]
+              properties:
+                token: { type: string }
+                ydoc_state_b64: { type: string }
+                text: { type: string }
+      responses:
+        "204": { description: saved }
+        "403": { $ref: "#/components/responses/Error" }
+
+  # ── Smart Base / Bitable (blueprint §17-19). Session cookie + X-Workspace-Id. ─
+  /bases:
+    get:
+      tags: [base]
+      responses:
+        "200": { description: bases, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Base" } } } } } } }
+    post:
+      tags: [base]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string }, icon: { type: string } } }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Base" } } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /bases/{baseID}:
+    get:
+      tags: [base]
+      parameters: [{ name: baseID, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: base, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Base" } } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /bases/{baseID}/tables:
+    parameters: [{ name: baseID, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [base]
+      responses:
+        "200": { description: tables, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/BaseTable" } } } } } } }
+    post:
+      tags: [base]
+      description: Also creates a primary TEXT field and a default GRID view.
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string } } }
+      responses:
+        "201":
+          description: table + primary field + default view
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      table: { $ref: "#/components/schemas/BaseTable" }
+                      field: { $ref: "#/components/schemas/BaseField" }
+                      view: { $ref: "#/components/schemas/BaseView" }
+  /tables/{tableID}/fields:
+    parameters: [{ name: tableID, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [base]
+      responses:
+        "200": { description: fields, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/BaseField" } } } } } } }
+    post:
+      tags: [base]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, type]
+              properties:
+                name: { type: string }
+                type:
+                  type: string
+                  enum: [TEXT, LONG_TEXT, NUMBER, BOOLEAN, DATE, DATETIME, SINGLE_SELECT, MULTI_SELECT, USER, USERS, URL, EMAIL, PHONE]
+                config: { type: object, additionalProperties: true }
+      responses:
+        "201": { description: field, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/BaseField" } } } } } }
+  /fields/{fieldID}:
+    parameters: [{ name: fieldID, in: path, required: true, schema: { type: string } }]
+    patch:
+      tags: [base]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string }, config: { type: object, additionalProperties: true } } }
+      responses:
+        "200": { description: field, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/BaseField" } } } } } }
+    delete:
+      tags: [base]
+      description: The primary field cannot be deleted.
+      responses:
+        "204": { description: deleted }
+        "400": { $ref: "#/components/responses/Error" }
+  /tables/{tableID}/views:
+    parameters: [{ name: tableID, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [base]
+      responses:
+        "200": { description: views, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/BaseView" } } } } } } }
+    post:
+      tags: [base]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, type]
+              properties:
+                name: { type: string }
+                type: { type: string, enum: [GRID, KANBAN] }
+                config: { $ref: "#/components/schemas/BaseViewConfig" }
+      responses:
+        "201": { description: view, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/BaseView" } } } } } }
+  /views/{viewID}:
+    patch:
+      tags: [base]
+      parameters: [{ name: viewID, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string }, config: { $ref: "#/components/schemas/BaseViewConfig" } } }
+      responses:
+        "200": { description: view, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/BaseView" } } } } } }
+  /views/{viewID}/records:
+    get:
+      tags: [base]
+      description: Records for the view's table with its filter + sort applied. All views read the same rows.
+      parameters:
+        - { name: viewID, in: path, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 200, maximum: 500 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        "200":
+          description: records
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/BaseRecord" } }
+                  meta: { type: object, properties: { view: { $ref: "#/components/schemas/BaseView" }, count: { type: integer } } }
+  /tables/{tableID}/records:
+    post:
+      tags: [base]
+      parameters: [{ name: tableID, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [data], properties: { data: { type: object, additionalProperties: true } } }
+      responses:
+        "201": { description: record, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/BaseRecord" } } } } } }
+  /records/{recordID}:
+    parameters: [{ name: recordID, in: path, required: true, schema: { type: string } }]
+    patch:
+      tags: [base]
+      description: Shallow-merges the given cells into the record's data.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [data], properties: { data: { type: object, additionalProperties: true } } }
+      responses:
+        "200": { description: record, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/BaseRecord" } } } } } }
+    delete:
+      tags: [base]
+      responses:
+        "204": { description: deleted }
+
+  # ── Open Platform (blueprint §23-27). Session cookie + X-Workspace-Id; OWNER/ADMIN only. ─
+  /integrations/scopes:
+    get:
+      tags: [platform]
+      responses:
+        "200": { description: the closed scope set, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { type: string } } } } } } }
+  /integrations/api-keys:
+    get:
+      tags: [platform]
+      responses:
+        "200": { description: keys, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/ApiKey" } } } } } } }
+    post:
+      tags: [platform]
+      description: The raw key is returned once, in `data.secret`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: { type: string }
+                scopes: { type: array, items: { type: string } }
+                role: { type: string, enum: [ADMIN, MEMBER, GUEST] }
+      responses:
+        "201":
+          description: key + one-time secret
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { key: { $ref: "#/components/schemas/ApiKey" }, secret: { type: string } } } } }
+  /integrations/api-keys/{id}:
+    delete:
+      tags: [platform]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "204": { description: revoked } }
+  /integrations/bots:
+    get:
+      tags: [platform]
+      responses:
+        "200": { description: bots, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Bot" } } } } } } }
+    post:
+      tags: [platform]
+      description: The raw token is returned once, in `data.token`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: { type: string }
+                avatar_url: { type: string }
+                scopes: { type: array, items: { type: string } }
+                role: { type: string, enum: [ADMIN, MEMBER, GUEST] }
+      responses:
+        "201":
+          description: bot + one-time token
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { bot: { $ref: "#/components/schemas/Bot" }, token: { type: string } } } } }
+  /integrations/bots/{id}:
+    delete:
+      tags: [platform]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "204": { description: revoked } }
+  /integrations/webhooks:
+    get:
+      tags: [platform]
+      responses:
+        "200": { description: webhooks, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Webhook" } } } } } } }
+    post:
+      tags: [platform]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri }
+                event_types: { type: array, items: { type: string }, description: "empty = all events" }
+      responses:
+        "201": { description: webhook (with signing secret), content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Webhook" } } } } } }
+  /integrations/webhooks/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    patch:
+      tags: [platform]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url: { type: string, format: uri }
+                status: { type: string, enum: [active, paused] }
+                event_types: { type: array, items: { type: string } }
+      responses:
+        "200": { description: webhook, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Webhook" } } } } } }
+    delete:
+      tags: [platform]
+      responses: { "204": { description: deleted } }
+  /integrations/webhooks/{id}/deliveries:
+    get:
+      tags: [platform]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 100 } }
+      responses:
+        "200": { description: recent deliveries, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/WebhookDelivery" } } } } } } }
+  /integrations/webhooks/{id}/deliveries/{deliveryID}/redeliver:
+    post:
+      tags: [platform]
+      description: Re-queue a delivery (any status) for another attempt.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: deliveryID, in: path, required: true, schema: { type: string } }
+      responses: { "204": { description: re-queued } }
+
+  # ── Automation engine (blueprint §28-29). Session cookie + X-Workspace-Id. ──
+  /automations:
+    get:
+      tags: [automation]
+      responses:
+        "200": { description: automations, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Automation" } } } } } } }
+    post:
+      tags: [automation]
+      description: OWNER/ADMIN only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, trigger_type]
+              properties:
+                name: { type: string }
+                trigger_type: { type: string, enum: [event, schedule, webhook] }
+                trigger_config:
+                  type: object
+                  description: >
+                    event → { event_type }, schedule → { every_minutes }, webhook → {}
+                  additionalProperties: true
+      responses:
+        "201": { description: automation, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Automation" } } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /automations/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [automation]
+      responses:
+        "200":
+          description: automation + its ordered steps
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      automation: { $ref: "#/components/schemas/Automation" }
+                      steps: { type: array, items: { $ref: "#/components/schemas/AutomationStep" } }
+    patch:
+      tags: [automation]
+      description: OWNER/ADMIN only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                status: { type: string, enum: [active, paused] }
+                trigger_config: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: automation, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/Automation" } } } } } }
+    delete:
+      tags: [automation]
+      description: OWNER/ADMIN only.
+      responses: { "204": { description: deleted } }
+  /automations/{id}/steps:
+    put:
+      tags: [automation]
+      description: >
+        OWNER/ADMIN only. Replaces the whole step list. A `condition` step is
+        `{ field, op, value }` (ops: eq, ne, contains, exists, not_exists);
+        an `action` step is `{ type, ...type-specific }` (types: send_message,
+        create_record, create_document, send_email, call_webhook). String fields
+        may use `{{ dotted.path }}` templating over `{ event, step_N, last }`.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [steps]
+              properties:
+                steps:
+                  type: array
+                  items: { $ref: "#/components/schemas/AutomationStep" }
+      responses:
+        "204": { description: steps saved }
+        "422": { $ref: "#/components/responses/Error" }
+  /automations/{id}/runs:
+    get:
+      tags: [automation]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 100 } }
+      responses:
+        "200": { description: recent runs, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/AutomationRun" } } } } } } }
+  /automations/{id}/trigger:
+    post:
+      tags: [automation]
+      description: >
+        Run the automation now. The request body is free-form JSON that becomes
+        the run's `event` data. Used by the `webhook` trigger and by "test run";
+        this is the endpoint n8n (or any external system) calls, authenticating
+        with a bot token or API key.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: run started
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { run_id: { type: string } } } } }
+
+  # ── Calendar (docs/CALENDAR.md). Session cookie + X-Workspace-Id. ──────────
+  /calendar/events:
+    get:
+      tags: [calendar]
+      description: >
+        Occurrences (recurring series expanded) of events the caller organises
+        or is invited to, overlapping [from, to). Range at most 92 days.
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: occurrences sorted by start
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/CalendarOccurrence" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [calendar]
+      description: >
+        Create an event; the caller is the organizer. Invitees get a
+        `calendar.invited` notification. `with_meeting` creates a Meetings room.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CalendarEventInput" } } }
+      responses:
+        "201": { $ref: "#/components/responses/CalendarEvent" }
+        "422": { $ref: "#/components/responses/Error" }
+  /calendar/events/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    get:
+      tags: [calendar]
+      description: Event + attendees. 404 unless the caller organises or is invited.
+      responses:
+        "200": { $ref: "#/components/responses/CalendarEvent" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [calendar]
+      description: >
+        Organizer only. Full replace of the editable fields and invitee set
+        (same body as POST), applied to the whole series. Newly added
+        invitees are notified.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CalendarEventInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/CalendarEvent" }
+        "403": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [calendar]
+      description: >
+        Organizer only. With `occurrence` (an occurrence start of a recurring
+        series) excludes that one instance; otherwise deletes the series.
+        Attendees get `calendar.cancelled`.
+      parameters:
+        - { name: occurrence, in: query, schema: { type: string, format: date-time } }
+      responses:
+        "204": { description: deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /calendar/events/{id}/rsvp:
+    post:
+      tags: [calendar]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [status], properties: { status: { type: string, enum: [accepted, tentative, declined] } } }
+      responses:
+        "204": { description: saved }
+        "400": { description: the organizer cannot RSVP }
+  /calendar/freebusy:
+    get:
+      tags: [calendar]
+      description: >
+        Busy blocks of up to 20 workspace members (declined invitations
+        skipped). Private events come back with title "Bận" and no event_id.
+      parameters:
+        - { name: users, in: query, required: true, description: comma-separated user ids, schema: { type: string } }
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: busy blocks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      users: { type: object, additionalProperties: { type: string }, description: user id → display name }
+                      busy: { type: array, items: { $ref: "#/components/schemas/BusyBlock" } }
+
+  # ── Admin Console (docs/ADMIN_CONSOLE.md). Session cookie + X-Workspace-Id. ─
+  # Every tenant-scoped route also passes the admin policy gate: a disabled
+  # product answers 403 PRODUCT_DISABLED, a guest when guests are off answers
+  # 403 GUEST_DISABLED, a session older than security.session_ttl_hours answers
+  # 401 SESSION_EXPIRED. Suspended members get 404 from every tenant route.
+  /admin/features:
+    get:
+      tags: [admin]
+      description: Product toggles, readable by every member (the shell hides disabled products).
+      responses:
+        "200":
+          description: product switches
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { products: { $ref: "#/components/schemas/ProductToggles" } } } } }
+  /admin/overview:
+    get:
+      tags: [admin]
+      description: Organisation counters and the 8 latest audit events. Needs audit.read.
+      responses:
+        "200":
+          description: overview
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      stats: { $ref: "#/components/schemas/AdminOverview" }
+                      recent_audit: { type: array, items: { $ref: "#/components/schemas/AuditEntry" } }
+        "403": { $ref: "#/components/responses/Error" }
+  /admin/analytics:
+    get:
+      tags: [admin]
+      description: One point per UTC day. Needs audit.read.
+      parameters:
+        - { name: range, in: query, schema: { type: string, enum: [7d, 30d, 90d], default: 7d } }
+      responses:
+        "200":
+          description: daily series
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/DayPoint" } } } }
+  /admin/audit-logs:
+    get:
+      tags: [admin]
+      description: >
+        Tenant audit log, newest first, keyset-paginated. `meta.next_cursor` is
+        empty on the last page. Needs audit.read.
+      parameters:
+        - { name: action, in: query, description: "exact action, or a prefix ending in '.' or '*' (e.g. member.)", schema: { type: string } }
+        - { name: actor, in: query, description: actor user id, schema: { type: string } }
+        - { name: resource_type, in: query, schema: { type: string } }
+        - { name: from, in: query, description: "inclusive; RFC3339 or YYYY-MM-DD", schema: { type: string } }
+        - { name: to, in: query, description: "exclusive; RFC3339 or YYYY-MM-DD", schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: page of audit entries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AuditEntry" } }
+                  meta: { type: object, properties: { next_cursor: { type: string } } }
+  /admin/settings:
+    get:
+      tags: [admin]
+      description: Company profile, product toggles and security policy. Needs audit.read.
+      responses:
+        "200": { $ref: "#/components/responses/AdminSettings" }
+  /admin/settings/company:
+    patch:
+      tags: [admin]
+      description: Replace the company profile. Needs workspace.update.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Company" } } }
+      responses:
+        "200": { $ref: "#/components/responses/AdminSettings" }
+  /admin/settings/products:
+    patch:
+      tags: [admin]
+      description: Merge product toggles; unknown keys are a 422. Needs workspace.update.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [products], properties: { products: { $ref: "#/components/schemas/ProductToggles" } } }
+      responses:
+        "200": { $ref: "#/components/responses/AdminSettings" }
+        "422": { $ref: "#/components/responses/Error" }
+  /admin/settings/security:
+    patch:
+      tags: [admin]
+      description: Replace the security policy. Domains are lower-cased and de-duplicated. Needs workspace.update.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/SecurityPolicy" } } }
+      responses:
+        "200": { $ref: "#/components/responses/AdminSettings" }
+        "422": { $ref: "#/components/responses/Error" }
+  /admin/invitations:
+    get:
+      tags: [admin]
+      description: Up to 500 latest invitations; a pending one past expires_at is reported as expired. Needs member.invite.
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, accepted, revoked, expired] } }
+      responses:
+        "200":
+          description: invitations
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/AdminInvitation" } } } }
+  /admin/invitations/{id}:
+    delete:
+      tags: [admin]
+      description: Revoke a pending invitation. Needs member.invite.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: revoked }
+        "404": { $ref: "#/components/responses/Error" }
+  /admin/invitations/{id}/resend:
+    post:
+      tags: [admin]
+      description: Issue a fresh link (old one stops working) and reset the 7-day expiry. Needs member.invite.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: resent }
+  /admin/members/{userID}/suspend:
+    post:
+      tags: [admin]
+      description: >
+        Block an active member from the workspace without removing them. Not
+        yourself; only an OWNER may act on an OWNER; never the last OWNER.
+        Needs member.manage.
+      parameters: [{ name: userID, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: suspended }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /admin/members/{userID}/reactivate:
+    post:
+      tags: [admin]
+      parameters: [{ name: userID, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: reactivated }
+  /admin/members/{userID}/sign-out:
+    post:
+      tags: [admin]
+      description: End all web sessions and mobile tokens of the user (account-wide). Needs member.manage.
+      parameters: [{ name: userID, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: sessions ended
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { revoked: { type: integer } } } } }
+  /admin/sessions:
+    get:
+      tags: [admin]
+      description: Live web sessions and mobile tokens of workspace members. Needs member.manage.
+      parameters:
+        - { name: user, in: query, description: filter by user id, schema: { type: string } }
+      responses:
+        "200":
+          description: sessions
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/AdminSession" } } } }
+  /admin/sessions/{id}:
+    delete:
+      tags: [admin]
+      description: Revoke one web session or mobile token of a workspace member. Needs member.manage.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: revoked }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /attendance/today:
+    get:
+      tags: [attendance]
+      description: Fetch today's clock in/out records and active geofence zones.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AttendanceToday" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /attendance/clock:
+    post:
+      tags: [attendance]
+      description: Record a clock in or clock out event with GPS coordinates.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, lat, lng, accuracy_m]
+              properties:
+                kind: { type: string, enum: [in, out] }
+                lat: { type: number }
+                lng: { type: number }
+                accuracy_m: { type: number }
+                photo_file_id: { type: string }
+                reason: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AttendanceRecord" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /attendance/records:
+    get:
+      tags: [attendance]
+      description: List caller's attendance records for a given month (YYYY-MM).
+      parameters:
+        - name: month
+          in: query
+          schema: { type: string, example: "2026-10" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AttendanceRecord" }
+
+  /attendance/report:
+    get:
+      tags: [attendance]
+      description: Monthly aggregated report for caller (days worked, outside zone, pending, rejected).
+      parameters:
+        - name: month
+          in: query
+          schema: { type: string, example: "2026-10" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AttendanceReport" }
+
+  /attendance/zones:
+    get:
+      tags: [attendance]
+      description: List attendance geofencing zones in workspace.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AttendanceZone" }
+    post:
+      tags: [attendance]
+      description: Create a new GPS attendance zone (OWNER/ADMIN only).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, lat, lng, radius_m]
+              properties:
+                name: { type: string }
+                lat: { type: number }
+                lng: { type: number }
+                radius_m: { type: integer }
+                active: { type: boolean }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AttendanceZone" }
+
+  /attendance/zones/{id}:
+    patch:
+      tags: [attendance]
+      description: Update an attendance zone.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                lat: { type: number }
+                lng: { type: number }
+                radius_m: { type: integer }
+                active: { type: boolean }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AttendanceZone" }
+    delete:
+      tags: [attendance]
+      description: Delete an attendance zone.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: deleted }
+
+  /attendance/pending:
+    get:
+      tags: [attendance]
+      description: List pending attendance records needing approval (OWNER/ADMIN only).
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AttendanceRecord" }
+
+  /attendance/records/{id}/review:
+    post:
+      tags: [attendance]
+      description: Review (approve or reject) a pending attendance record (OWNER/ADMIN only).
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                note: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AttendanceRecord" }
+
+  /attendance/admin/summary:
+    get:
+      tags: [attendance]
+      description: Aggregate employee monthly attendance report across workspace (OWNER/ADMIN only).
+      parameters:
+        - name: month
+          in: query
+          schema: { type: string, example: "2026-10" }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        user_id: { type: string }
+                        user_name: { type: string }
+                        days_worked: { type: integer }
+                        outside_zone: { type: integer }
+                        pending: { type: integer }
+                        rejected: { type: integer }
+
+  /approval/definitions:
+    get:
+      tags: [approval]
+      description: List workflow definitions for active workspace. Auto-seeds defaults if empty.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ApprovalDefinition" }
+    post:
+      tags: [approval]
+      description: Create a custom approval workflow definition (OWNER/ADMIN only).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, group_name, approver_type]
+              properties:
+                name: { type: string }
+                description: { type: string }
+                icon: { type: string }
+                group_name: { type: string }
+                approver_type: { type: string, enum: [admin, manager, specific_users] }
+                approver_ids: { type: array, items: { type: string } }
+                form_schema: { type: array, items: { type: object } }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/ApprovalDefinition" }
+
+  /approval/requests:
+    get:
+      tags: [approval]
+      description: List approval requests by tab (to_review, mine, all) and optional status filter.
+      parameters:
+        - name: tab
+          in: query
+          schema: { type: string, enum: [to_review, mine, all], default: to_review }
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, approved, rejected, cancelled] }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/ApprovalRequest" }
+    post:
+      tags: [approval]
+      description: Submit a new approval request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [definition_id, title, form_data]
+              properties:
+                definition_id: { type: string }
+                title: { type: string }
+                form_data: { type: object }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/ApprovalRequest" }
+
+  /approval/requests/{id}:
+    get:
+      tags: [approval]
+      description: Get approval request detail including approval timeline.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/ApprovalRequest" }
+
+  /approval/requests/{id}/action:
+    post:
+      tags: [approval]
+      description: Perform action on approval request (approve, reject, cancel, comment).
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [approve, reject, cancel, comment] }
+                comment: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/ApprovalRequest" }
+
+  /forms:
+    get:
+      tags: [forms]
+      description: List workspace forms, optionally filtered by status (draft, published, closed).
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [draft, published, closed] }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Form" }
+    post:
+      tags: [forms]
+      description: Create a new form with schema and settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                schema: { type: array, items: { $ref: "#/components/schemas/FormField" } }
+                settings: { type: object }
+                status: { type: string, enum: [draft, published, closed] }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Form" }
+
+  /forms/{id}:
+    get:
+      tags: [forms]
+      description: Get form definition, questions, and settings.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Form" }
+    patch:
+      tags: [forms]
+      description: Update form metadata, schema questions, or settings.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                schema: { type: array, items: { $ref: "#/components/schemas/FormField" } }
+                settings: { type: object }
+                status: { type: string, enum: [draft, published, closed] }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Form" }
+    delete:
+      tags: [forms]
+      description: Delete form and all its responses.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Form deleted }
+
+  /forms/{id}/responses:
+    get:
+      tags: [forms]
+      description: List individual response submissions for a form (creator/admin only).
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/FormResponse" }
+    post:
+      tags: [forms]
+      description: Submit an answer response to a published form.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answers]
+              properties:
+                respondent_name: { type: string }
+                respondent_email: { type: string }
+                answers: { type: object }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/FormResponse" }
+
+  /forms/{id}/stats:
+    get:
+      tags: [forms]
+      description: Get aggregated statistics and breakdown of form responses.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/FormStats" }
+
+  /minutes:
+    get:
+      tags: [minutes]
+      description: List meeting minutes, optionally filtered by meeting_id or search query.
+      parameters:
+        - name: meeting_id
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Minute" }
+    post:
+      tags: [minutes]
+      description: Create a meeting minute record.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                meeting_id: { type: string }
+                title: { type: string }
+                duration_seconds: { type: integer }
+                recording_url: { type: string }
+                summary: { type: string }
+                key_points: { type: array, items: { type: string } }
+                action_items: { type: array, items: { $ref: "#/components/schemas/ActionItem" } }
+                transcript: { type: array, items: { $ref: "#/components/schemas/TranscriptSegment" } }
+                notes: { type: string }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Minute" }
+
+  /minutes/{id}:
+    get:
+      tags: [minutes]
+      description: Get meeting minute details, transcript, and AI summary.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Minute" }
+    patch:
+      tags: [minutes]
+      description: Update meeting minute title, summary, notes, or action items.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                summary: { type: string }
+                key_points: { type: array, items: { type: string } }
+                action_items: { type: array, items: { $ref: "#/components/schemas/ActionItem" } }
+                transcript: { type: array, items: { $ref: "#/components/schemas/TranscriptSegment" } }
+                notes: { type: string }
+                status: { type: string, enum: [recording, processing, ready] }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Minute" }
+    delete:
+      tags: [minutes]
+      description: Delete meeting minute record.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Minute deleted }
+
+  /minutes/{id}/ai-generate:
+    post:
+      tags: [minutes]
+      description: Generate AI executive summary, key points, and action items from transcript.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Minute" }
+
+  /minutes/{id}/action-items/{itemId}:
+    patch:
+      tags: [minutes]
+      description: Toggle action item completion status.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [completed]
+              properties:
+                completed: { type: boolean }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+  /okr/cycles:
+    get:
+      tags: [okr]
+      description: List OKR cycles for the active workspace.
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/OkrCycle" }
+    post:
+      tags: [okr]
+      description: Create a new OKR cycle.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, start_date, end_date]
+              properties:
+                title: { type: string }
+                start_date: { type: string, format: date }
+                end_date: { type: string, format: date }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/OkrCycle" }
+
+  /okr/stats:
+    get:
+      tags: [okr]
+      description: Get overall OKR progress and health statistics.
+      parameters:
+        - name: cycle_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/OkrStats" }
+
+  /okr/tree:
+    get:
+      tags: [okr]
+      description: Get hierarchical objective alignment tree.
+      parameters:
+        - name: cycle_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Objective" }
+
+  /okr/objectives:
+    get:
+      tags: [okr]
+      description: List OKR objectives.
+      parameters:
+        - name: cycle_id
+          in: query
+          schema: { type: string }
+        - name: level
+          in: query
+          schema: { type: string, enum: [company, department, individual] }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Objective" }
+    post:
+      tags: [okr]
+      description: Create a new objective.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cycle_id, title, level]
+              properties:
+                cycle_id: { type: string }
+                title: { type: string }
+                description: { type: string }
+                level: { type: string, enum: [company, department, individual] }
+                department_name: { type: string }
+                parent_id: { type: string, nullable: true }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Objective" }
+
+  /okr/objectives/{id}:
+    get:
+      tags: [okr]
+      description: Get objective detail.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Objective" }
+    patch:
+      tags: [okr]
+      description: Update an objective.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                level: { type: string, enum: [company, department, individual] }
+                department_name: { type: string }
+                status: { type: string, enum: [on_track, at_risk, behind, achieved] }
+                progress: { type: number }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Objective" }
+    delete:
+      tags: [okr]
+      description: Delete an objective and its key results.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: "deleted" }
+
+  /okr/key-results:
+    post:
+      tags: [okr]
+      description: Create a key result for an objective.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [objective_id, title, type, target_value]
+              properties:
+                objective_id: { type: string }
+                title: { type: string }
+                type: { type: string, enum: [percentage, number, currency, boolean] }
+                start_value: { type: number }
+                target_value: { type: number }
+                unit: { type: string }
+                confidence: { type: number }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/KeyResult" }
+
+  /okr/key-results/{id}:
+    patch:
+      tags: [okr]
+      description: Update a key result.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                target_value: { type: number }
+                current_value: { type: number }
+                unit: { type: string }
+                confidence: { type: number }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/KeyResult" }
+    delete:
+      tags: [okr]
+      description: Delete a key result.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: "deleted" }
+
+  /okr/key-results/{id}/checkins:
+    get:
+      tags: [okr]
+      description: List check-in history for a key result.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Checkin" }
+    post:
+      tags: [okr]
+      description: Record a new check-in for a key result.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_value, confidence]
+              properties:
+                new_value: { type: number }
+                confidence: { type: number }
+                note: { type: string }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+  /slides/decks:
+    get:
+      tags: [slides]
+      description: List presentation slide decks.
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/SlideDeck" }
+    post:
+      tags: [slides]
+      description: Create a new slide deck.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                theme: { type: string, enum: [light, dark, minimal, slate] }
+                aspect_ratio: { type: string, enum: ["16:9", "4:3"] }
+                visibility: { type: string, enum: [workspace, private] }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/SlideDeck" }
+
+  /slides/decks/{id}:
+    get:
+      tags: [slides]
+      description: Get slide deck detail with all slides.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/SlideDeck" }
+    patch:
+      tags: [slides]
+      description: Update slide deck metadata.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                theme: { type: string, enum: [light, dark, minimal, slate] }
+                aspect_ratio: { type: string, enum: ["16:9", "4:3"] }
+                visibility: { type: string, enum: [workspace, private] }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/SlideDeck" }
+    delete:
+      tags: [slides]
+      description: Delete slide deck.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: "deleted" }
+
+  /slides/decks/{id}/slides:
+    post:
+      tags: [slides]
+      description: Append a new slide to a deck.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                layout: { type: string, enum: [title_slide, bullets, two_columns, metric_highlight, quote, blank] }
+                title: { type: string }
+                subtitle: { type: string }
+                content: { type: object }
+                notes: { type: string }
+                background: { type: object }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Slide" }
+
+  /slides/decks/{id}/reorder:
+    post:
+      tags: [slides]
+      description: Reorder slides in a deck.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slide_ids]
+              properties:
+                slide_ids:
+                  type: array
+                  items: { type: string }
+      responses:
+        "204": { description: "reordered" }
+
+  /slides/slides/{slideId}:
+    patch:
+      tags: [slides]
+      description: Update slide content, layout or speaker notes.
+      parameters:
+        - name: slideId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                layout: { type: string, enum: [title_slide, bullets, two_columns, metric_highlight, quote, blank] }
+                title: { type: string }
+                subtitle: { type: string }
+                content: { type: object }
+                notes: { type: string }
+                background: { type: object }
+                attachments:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Slide" }
+    delete:
+      tags: [slides]
+      description: Delete a slide from a deck.
+      parameters:
+        - name: slideId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: "deleted" }
+
+  /slides/slides/{slideId}/duplicate:
+    post:
+      tags: [slides]
+      description: Duplicate a slide.
+      parameters:
+        - name: slideId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+  /meegle/projects:
+    get:
+      tags: [meegle]
+      description: List workspace agile projects.
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/MeegleProject" }
+    post:
+      tags: [meegle]
+      description: Create a new project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, key]
+              properties:
+                name: { type: string }
+                key: { type: string }
+                description: { type: string }
+                icon: { type: string }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeegleProject" }
+
+  /meegle/projects/{id}:
+    get:
+      tags: [meegle]
+      description: Get project detail.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeegleProject" }
+    delete:
+      tags: [meegle]
+      description: Delete a project.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: "deleted" }
+
+  /meegle/projects/{id}/sprints:
+    get:
+      tags: [meegle]
+      description: List sprints for a project.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/MeegleSprint" }
+    post:
+      tags: [meegle]
+      description: Create a sprint.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                goal: { type: string }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeegleSprint" }
+
+  /meegle/projects/{id}/tasks:
+    get:
+      tags: [meegle]
+      description: List tasks in a project.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: sprint_id
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/MeegleTask" }
+    post:
+      tags: [meegle]
+      description: Create a task in project.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                sprint_id: { type: string }
+                title: { type: string }
+                description: { type: string }
+                status: { type: string, enum: [todo, in_progress, review, done] }
+                priority: { type: string, enum: [urgent, high, medium, low] }
+                estimate_hours: { type: number }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeegleTask" }
+
+  /meegle/tasks/{taskId}:
+    get:
+      tags: [meegle]
+      description: Get task detail.
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeegleTask" }
+    patch:
+      tags: [meegle]
+      description: Update task fields.
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                status: { type: string, enum: [todo, in_progress, review, done] }
+                priority: { type: string, enum: [urgent, high, medium, low] }
+                estimate_hours: { type: number }
+                logged_hours: { type: number }
+                attachments: { type: array, items: { type: string } }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeegleTask" }
+    delete:
+      tags: [meegle]
+      description: Delete task.
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: "deleted" }
+
+  /meegle/tasks/{taskId}/move:
+    patch:
+      tags: [meegle]
+      description: Move task between Kanban columns.
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [todo, in_progress, review, done] }
+                position: { type: integer }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeegleTask" }
+
+  /meegle/tasks/{taskId}/comments:
+    get:
+      tags: [meegle]
+      description: List comments on a task.
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/MeegleTaskComment" }
+    post:
+      tags: [meegle]
+      description: Add a comment to a task.
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [comment]
+              properties:
+                comment: { type: string }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeegleTaskComment" }
+
+  /webinars/webinars:
+    get:
+      tags: [webinar]
+      description: List webinars.
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/Webinar" }
+    post:
+      tags: [webinar]
+      description: Create a scheduled webinar.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, scheduled_start]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                speaker_name: { type: string }
+                speaker_title: { type: string }
+                scheduled_start: { type: string, format: date-time }
+                scheduled_end: { type: string, format: date-time }
+                max_attendees: { type: integer }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Webinar" }
+
+  /webinars/webinars/{id}:
+    get:
+      tags: [webinar]
+      description: Get webinar detail.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/Webinar" }
+    delete:
+      tags: [webinar]
+      description: Delete webinar.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: "deleted" }
+
+  /webinars/webinars/{id}/status:
+    post:
+      tags: [webinar]
+      description: Update webinar status (live, ended, scheduled).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [draft, scheduled, live, ended] }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object }
+
+  /webinars/webinars/{id}/register:
+    post:
+      tags: [webinar]
+      description: Register for webinar.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                company: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object }
+
+  /webinars/webinars/{id}/qa:
+    get:
+      tags: [webinar]
+      description: List Q&A items.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/WebinarQA" }
+    post:
+      tags: [webinar]
+      description: Ask a question.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string }
+                user_name: { type: string }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/WebinarQA" }
+
+  /webinars/webinars/qa/{qaId}/upvote:
+    post:
+      tags: [webinar]
+      description: Upvote a Q&A question.
+      parameters:
+        - name: qaId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object }
+
+  /webinars/webinars/qa/{qaId}/answer:
+    post:
+      tags: [webinar]
+      description: Answer a question.
+      parameters:
+        - name: qaId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answer]
+              properties:
+                answer: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object }
+
+  /webinars/webinars/{id}/polls:
+    get:
+      tags: [webinar]
+      description: List webinar polls.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/WebinarPoll" }
+    post:
+      tags: [webinar]
+      description: Create a poll.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question, options]
+              properties:
+                question: { type: string }
+                options:
+                  type: array
+                  items: { type: string }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/WebinarPoll" }
+
+  /webinars/webinars/polls/{pollId}/vote:
+    post:
+      tags: [webinar]
+      description: Vote on a poll.
+      parameters:
+        - name: pollId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [option_id]
+              properties:
+                option_id: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object }
+
+  /email/messages:
+    get:
+      tags: [email]
+      description: List email messages.
+      parameters:
+        - name: folder
+          in: query
+          schema: { type: string }
+        - name: starred
+          in: query
+          schema: { type: boolean }
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/EmailMessage" }
+    post:
+      tags: [email]
+      description: Send or draft an email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipients, subject]
+              properties:
+                recipients:
+                  type: array
+                  items:
+                    type: object
+                    required: [email]
+                    properties:
+                      email: { type: string }
+                      name: { type: string }
+                subject: { type: string }
+                body_html: { type: string }
+                body_text: { type: string }
+                is_draft: { type: boolean }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/EmailMessage" }
+
+  /email/messages/{id}:
+    get:
+      tags: [email]
+      description: Get email message detail.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/EmailMessage" }
+    delete:
+      tags: [email]
+      description: Move email to trash or permanently delete.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: "deleted" }
+
+  /email/messages/{id}/read:
+    post:
+      tags: [email]
+      description: Mark email as read or unread.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [is_read]
+              properties:
+                is_read: { type: boolean }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object }
+
+  /email/messages/{id}/star:
+    post:
+      tags: [email]
+      description: Toggle starred status.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [is_starred]
+              properties:
+                is_starred: { type: boolean }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema: { type: object }
+
+  /rooms/rooms:
+    get:
+      tags: [rooms]
+      description: List meeting rooms.
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: building
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/MeetingRoom" }
+    post:
+      tags: [rooms]
+      description: Create a meeting room.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                building: { type: string }
+                floor: { type: string }
+                capacity: { type: integer }
+                equipment:
+                  type: array
+                  items: { type: string }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeetingRoom" }
+
+  /rooms/rooms/{id}:
+    get:
+      tags: [rooms]
+      description: Get meeting room detail.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeetingRoom" }
+    patch:
+      tags: [rooms]
+      description: Update meeting room.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                capacity: { type: integer }
+                status: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/MeetingRoom" }
+    delete:
+      tags: [rooms]
+      description: Delete meeting room.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: "deleted" }
+
+  /rooms/rooms/{id}/bookings:
+    get:
+      tags: [rooms]
+      description: List bookings for room.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/RoomBooking" }
+    post:
+      tags: [rooms]
+      description: Book a meeting room.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, start_time, end_time]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                start_time: { type: string, format: date-time }
+                end_time: { type: string, format: date-time }
+                attendee_count: { type: integer }
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/RoomBooking" }
+
+  /rooms/rooms/bookings/{bookingId}:
+    delete:
+      tags: [rooms]
+      description: Cancel room booking.
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: "cancelled" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: lark_session
+    bearer:
+      type: http
+      scheme: bearer
+      description: A mobile access token, API key (lark_sk_…), or bot token (lark_bot_…).
+
+  parameters:
+    workspaceID:
+      name: workspaceID
+      in: path
+      required: true
+      schema: { type: string }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            fields: { type: object, additionalProperties: true }
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string }
+        display_name: { type: string }
+        avatar_url: { type: string, nullable: true }
+        email_verified: { type: boolean }
+    Tenant:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        slug: { type: string }
+        logo_url: { type: string, nullable: true }
+        status: { type: string }
+        my_role:
+          type: string
+          enum: [OWNER, ADMIN, MEMBER, GUEST]
+          description: The caller's role; present only on GET /workspaces.
+    Member:
+      type: object
+      properties:
+        user_id: { type: string }
+        email: { type: string }
+        display_name: { type: string }
+        role: { type: string, enum: [OWNER, ADMIN, MEMBER, GUEST] }
+        status: { type: string }
+        joined_at: { type: string, format: date-time, nullable: true }
+    Department:
+      type: object
+      properties:
+        id: { type: string }
+        parent_id: { type: string, nullable: true }
+        name: { type: string }
+        path: { type: string }
+    CalendarRecurrence:
+      type: object
+      required: [freq]
+      properties:
+        freq: { type: string, enum: [DAILY, WEEKLY, MONTHLY, YEARLY] }
+        interval: { type: integer, minimum: 1, maximum: 365, default: 1 }
+        by_weekday: { type: array, items: { type: integer, minimum: 0, maximum: 6 }, description: "WEEKLY only; 0=Sunday" }
+        until: { type: string, format: date, description: inclusive, in the event timezone }
+        count: { type: integer, minimum: 1, maximum: 500, description: "total occurrences; not with until" }
+    CalendarEventInput:
+      type: object
+      required: [title, start, end]
+      properties:
+        title: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+        location: { type: string, maxLength: 300 }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time, description: "exclusive; for all_day, snapped up to the next local midnight" }
+        all_day: { type: boolean }
+        timezone: { type: string, default: Asia/Ho_Chi_Minh }
+        recurrence: { $ref: "#/components/schemas/CalendarRecurrence" }
+        visibility: { type: string, enum: [default, private], default: default }
+        attendee_ids: { type: array, maxItems: 200, items: { type: string } }
+        with_meeting: { type: boolean }
+        reminders: { type: array, maxItems: 5, items: { type: integer, minimum: 0, maximum: 40320 }, description: minutes before start }
+    CalendarEvent:
+      type: object
+      properties:
+        id: { type: string }
+        organizer_id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        location: { type: string }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        all_day: { type: boolean }
+        timezone: { type: string }
+        recurrence: { oneOf: [{ $ref: "#/components/schemas/CalendarRecurrence" }, { type: "null" }] }
+        exdates: { type: array, items: { type: string, format: date-time } }
+        visibility: { type: string, enum: [default, private] }
+        meeting_id: { type: string, nullable: true }
+        reminders: { type: array, items: { type: integer } }
+        attendees:
+          type: array
+          items:
+            type: object
+            properties:
+              user_id: { type: string }
+              display_name: { type: string }
+              email: { type: string }
+              rsvp: { type: string, enum: [needs_action, accepted, tentative, declined] }
+              is_organizer: { type: boolean }
+        updated_at: { type: string, format: date-time }
+    CalendarOccurrence:
+      type: object
+      properties:
+        event_id: { type: string }
+        occurrence_start: { type: string, format: date-time }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        title: { type: string }
+        all_day: { type: boolean }
+        location: { type: string }
+        recurring: { type: boolean }
+        organizer_id: { type: string }
+        is_organizer: { type: boolean }
+        my_rsvp: { type: string, enum: [needs_action, accepted, tentative, declined] }
+        meeting_id: { type: string, nullable: true }
+        visibility: { type: string, enum: [default, private] }
+    BusyBlock:
+      type: object
+      properties:
+        user_id: { type: string }
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        all_day: { type: boolean }
+        title: { type: string }
+        event_id: { type: string }
+        tentative: { type: boolean, description: not yet accepted }
+    AttendanceZone:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        radius_m: { type: integer }
+        active: { type: boolean }
+    AttendanceRecord:
+      type: object
+      properties:
+        id: { type: string }
+        user_id: { type: string }
+        user_name: { type: string }
+        kind: { type: string, enum: [in, out] }
+        at: { type: string, format: date-time }
+        lat: { type: number }
+        lng: { type: number }
+        accuracy_m: { type: number }
+        zone_id: { type: string, nullable: true }
+        zone_name: { type: string }
+        distance_m: { type: number, nullable: true }
+        inside_zone: { type: boolean }
+        photo_file_id: { type: string, nullable: true }
+        reason: { type: string }
+        status: { type: string, enum: [ok, pending, approved, rejected] }
+        review_note: { type: string }
+    AttendanceToday:
+      type: object
+      properties:
+        records:
+          type: array
+          items: { $ref: "#/components/schemas/AttendanceRecord" }
+        zones:
+          type: array
+          items: { $ref: "#/components/schemas/AttendanceZone" }
+    AttendanceReport:
+      type: object
+      properties:
+        month: { type: string }
+        days_worked: { type: integer }
+        outside_zone: { type: integer }
+        pending: { type: integer }
+        rejected: { type: integer }
+        missing_clock_out: { type: integer }
+    ProductToggles:
+      type: object
+      properties:
+        chat: { type: boolean }
+        docs: { type: boolean }
+        base: { type: boolean }
+        meetings: { type: boolean }
+        calendar: { type: boolean }
+        copilot: { type: boolean }
+        automations: { type: boolean }
+        attendance: { type: boolean }
+    Company:
+      type: object
+      properties:
+        legal_name: { type: string, maxLength: 200 }
+        industry: { type: string, maxLength: 120 }
+        size: { type: string, enum: ["", "1-10", "11-50", "51-200", "201-1000", "1000+"] }
+        contact_email: { type: string, format: email }
+    SecurityPolicy:
+      type: object
+      properties:
+        session_ttl_hours: { type: integer, minimum: 0, maximum: 8760, description: "0 = no cap" }
+        invite_domains: { type: array, items: { type: string }, description: "empty = any domain" }
+        members_can_invite: { type: boolean }
+        guest_allowed: { type: boolean }
+    AdminSettings:
+      type: object
+      properties:
+        company: { $ref: "#/components/schemas/Company" }
+        products: { $ref: "#/components/schemas/ProductToggles" }
+        security: { $ref: "#/components/schemas/SecurityPolicy" }
+        updated_at: { type: string, format: date-time, nullable: true }
+    AdminOverview:
+      type: object
+      properties:
+        members_active: { type: integer }
+        members_suspended: { type: integer }
+        admins: { type: integer }
+        guests: { type: integer }
+        invites_pending: { type: integer }
+        departments: { type: integer }
+        storage_bytes: { type: integer }
+        files: { type: integer }
+        messages_7d: { type: integer }
+        docs_7d: { type: integer }
+        records_7d: { type: integer }
+        meetings_7d: { type: integer }
+        plan: { type: string }
+    DayPoint:
+      type: object
+      properties:
+        day: { type: string, format: date }
+        active_users: { type: integer }
+        messages: { type: integer }
+        docs: { type: integer }
+        records: { type: integer }
+        meetings: { type: integer }
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: string }
+        action: { type: string }
+        actor_id: { type: string, nullable: true }
+        actor_name: { type: string }
+        actor_email: { type: string }
+        resource_type: { type: string, nullable: true }
+        resource_id: { type: string, nullable: true }
+        metadata: { type: object, additionalProperties: true }
+        ip: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    AdminInvitation:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [ADMIN, MEMBER, GUEST] }
+        status: { type: string, enum: [pending, accepted, revoked, expired] }
+        invited_by: { type: string }
+        inviter_name: { type: string }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    AdminSession:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [web, mobile] }
+        user_id: { type: string }
+        email: { type: string }
+        display_name: { type: string }
+        role: { type: string }
+        user_agent: { type: string }
+        device_label: { type: string }
+        ip: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        current: { type: boolean, description: "the caller's own session" }
+    File:
+      type: object
+      properties:
+        id: { type: string }
+        filename: { type: string }
+        content_type: { type: string }
+        size_bytes: { type: integer }
+        status: { type: string, enum: [pending, ready] }
+        download_url: { type: string }
+    Conversation:
+      type: object
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [DIRECT, GROUP, CHANNEL] }
+        title: { type: string, nullable: true }
+        member_ids: { type: array, items: { type: string } }
+        unread_count: { type: integer }
+        last_message_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    WikiSpace:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        icon: { type: string, nullable: true }
+    Base:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        icon: { type: string, nullable: true }
+    BaseTable:
+      type: object
+      properties:
+        id: { type: string }
+        base_id: { type: string }
+        name: { type: string }
+        position: { type: number }
+    BaseField:
+      type: object
+      properties:
+        id: { type: string }
+        table_id: { type: string }
+        name: { type: string }
+        type: { type: string }
+        config: { type: object, additionalProperties: true }
+        position: { type: number }
+        is_primary: { type: boolean }
+    BaseViewConfig:
+      type: object
+      properties:
+        filters:
+          type: array
+          items:
+            type: object
+            properties: { field_id: { type: string }, op: { type: string, enum: [eq, ne, gt, gte, lt, lte, contains, is_empty, is_not_empty] }, value: {} }
+        sorts:
+          type: array
+          items:
+            type: object
+            properties: { field_id: { type: string }, direction: { type: string, enum: [asc, desc] } }
+        group_by_field_id: { type: string }
+        hidden_field_ids: { type: array, items: { type: string } }
+    BaseView:
+      type: object
+      properties:
+        id: { type: string }
+        table_id: { type: string }
+        name: { type: string }
+        type: { type: string, enum: [GRID, KANBAN] }
+        config: { $ref: "#/components/schemas/BaseViewConfig" }
+        position: { type: number }
+    BaseRecord:
+      type: object
+      properties:
+        id: { type: string }
+        data: { type: object, additionalProperties: true }
+        position: { type: number }
+    ApiKey:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        prefix: { type: string }
+        scopes: { type: array, items: { type: string } }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    Bot:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        avatar_url: { type: string, nullable: true }
+        scopes: { type: array, items: { type: string } }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    Webhook:
+      type: object
+      properties:
+        id: { type: string }
+        url: { type: string }
+        secret: { type: string, description: HMAC-SHA256 signing secret }
+        event_types: { type: array, items: { type: string } }
+        status: { type: string, enum: [active, paused] }
+        created_at: { type: string, format: date-time }
+    WebhookDelivery:
+      type: object
+      properties:
+        id: { type: string, description: also the idempotency key (X-Lark-Delivery) }
+        event_id: { type: string }
+        event_type: { type: string }
+        status: { type: string, enum: [pending, delivered, failed] }
+        attempt: { type: integer }
+        response_status: { type: integer, nullable: true }
+        next_attempt_at: { type: string, format: date-time }
+        delivered_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    Automation:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        trigger_type: { type: string, enum: [event, schedule, webhook] }
+        trigger_config: { type: object, additionalProperties: true }
+        status: { type: string, enum: [active, paused] }
+        last_run_at: { type: string, format: date-time, nullable: true }
+    AutomationStep:
+      type: object
+      required: [kind, config]
+      properties:
+        kind: { type: string, enum: [condition, action] }
+        config: { type: object, additionalProperties: true }
+    AutomationRun:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [running, success, failed, skipped] }
+        trigger_data: { type: object, additionalProperties: true }
+        log: { type: array, items: { type: object, additionalProperties: true } }
+        error: { type: string, nullable: true }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time, nullable: true }
+    Document:
+      type: object
+      properties:
+        id: { type: string }
+        space_id: { type: string, nullable: true }
+        parent_id: { type: string, nullable: true }
+        title: { type: string }
+        icon: { type: string, nullable: true }
+        visibility: { type: string, enum: [workspace, private] }
+        created_by: { type: string }
+    Message:
+      type: object
+      properties:
+        id: { type: string }
+        conversation_id: { type: string }
+        sender_id: { type: string }
+        parent_message_id: { type: string, nullable: true }
+        type: { type: string }
+        content: { type: string }
+        metadata: { type: object, additionalProperties: true }
+        attachment_file_ids: { type: array, items: { type: string } }
+        reactions:
+          type: array
+          items:
+            type: object
+            properties: { emoji: { type: string }, user_id: { type: string } }
+        edited_at: { type: string, format: date-time, nullable: true }
+        deleted_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    ApprovalDefinition:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        group_name: { type: string }
+        form_schema: { type: array, items: { type: object } }
+        approver_type: { type: string, enum: [admin, manager, specific_users] }
+        approver_ids: { type: array, items: { type: string } }
+        active: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ApprovalRequest:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        definition_id: { type: string }
+        definition_name: { type: string }
+        applicant_id: { type: string }
+        applicant_name: { type: string }
+        title: { type: string }
+        form_data: { type: object }
+        status: { type: string, enum: [pending, approved, rejected, cancelled] }
+        current_step: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        timeline: { type: array, items: { $ref: "#/components/schemas/ApprovalTimelineItem" } }
+    ApprovalTimelineItem:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        request_id: { type: string }
+        actor_id: { type: string }
+        actor_name: { type: string }
+        action: { type: string, enum: [submit, approve, reject, cancel, comment] }
+        comment: { type: string }
+        created_at: { type: string, format: date-time }
+    FormField:
+      type: object
+      properties:
+        id: { type: string }
+        label: { type: string }
+        type: { type: string, enum: [text, textarea, single_choice, multiple_choice, number, date, rating] }
+        required: { type: boolean }
+        placeholder: { type: string }
+        options: { type: array, items: { type: string } }
+    Form:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        creator_id: { type: string }
+        creator_name: { type: string }
+        title: { type: string }
+        description: { type: string }
+        schema: { type: array, items: { $ref: "#/components/schemas/FormField" } }
+        settings: { type: object }
+        status: { type: string, enum: [draft, published, closed] }
+        response_count: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    FormResponse:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        form_id: { type: string }
+        respondent_id: { type: string, nullable: true }
+        respondent_name: { type: string }
+        respondent_email: { type: string }
+        answers: { type: object }
+        created_at: { type: string, format: date-time }
+    FormStats:
+      type: object
+      properties:
+        total_responses: { type: integer }
+        fields: { type: array, items: { type: object } }
+    TranscriptSegment:
+      type: object
+      properties:
+        speaker: { type: string }
+        time: { type: string }
+        text: { type: string }
+    ActionItem:
+      type: object
+      properties:
+        id: { type: string }
+        task: { type: string }
+        assignee: { type: string }
+        due_date: { type: string }
+        completed: { type: boolean }
+    Minute:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        meeting_id: { type: string, nullable: true }
+        title: { type: string }
+        creator_id: { type: string }
+        creator_name: { type: string }
+        duration_seconds: { type: integer }
+        transcript:
+          type: array
+          items: { $ref: "#/components/schemas/TranscriptSegment" }
+        ai_summary: { type: string }
+        key_points:
+          type: array
+          items: { type: string }
+        action_items:
+          type: array
+          items: { $ref: "#/components/schemas/ActionItem" }
+        notes: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    OkrCycle:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        title: { type: string }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        status: { type: string, enum: [active, closed, upcoming] }
+        created_at: { type: string, format: date-time }
+    KeyResult:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        objective_id: { type: string }
+        title: { type: string }
+        type: { type: string, enum: [percentage, number, currency, boolean] }
+        start_value: { type: number }
+        target_value: { type: number }
+        current_value: { type: number }
+        unit: { type: string }
+        confidence: { type: number }
+        owner_id: { type: string }
+        owner_name: { type: string }
+        progress: { type: number }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Checkin:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        key_result_id: { type: string }
+        objective_id: { type: string }
+        user_id: { type: string }
+        user_name: { type: string }
+        previous_value: { type: number }
+        new_value: { type: number }
+        confidence: { type: number }
+        note: { type: string }
+        created_at: { type: string, format: date-time }
+    Objective:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        cycle_id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        level: { type: string, enum: [company, department, individual] }
+        department_id: { type: string, nullable: true }
+        department_name: { type: string }
+        owner_id: { type: string }
+        owner_name: { type: string }
+        owner_avatar: { type: string }
+        status: { type: string, enum: [on_track, at_risk, behind, achieved] }
+        progress: { type: number }
+        parent_id: { type: string, nullable: true }
+        key_results:
+          type: array
+          items: { $ref: "#/components/schemas/KeyResult" }
+        children:
+          type: array
+          items: { $ref: "#/components/schemas/Objective" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    OkrStats:
+      type: object
+      properties:
+        total_objectives: { type: integer }
+        on_track_count: { type: integer }
+        at_risk_count: { type: integer }
+        behind_count: { type: integer }
+        achieved_count: { type: integer }
+        average_progress: { type: number }
+    Slide:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        deck_id: { type: string }
+        slide_order: { type: integer }
+        layout: { type: string, enum: [title_slide, bullets, two_columns, metric_highlight, quote, blank] }
+        title: { type: string }
+        subtitle: { type: string }
+        content: { type: object }
+        notes: { type: string }
+        background: { type: object }
+        attachments:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SlideDeck:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        space_id: { type: string, nullable: true }
+        title: { type: string }
+        description: { type: string }
+        theme: { type: string, enum: [light, dark, minimal, slate] }
+        aspect_ratio: { type: string, enum: ["16:9", "4:3"] }
+        visibility: { type: string, enum: [workspace, private] }
+        created_by: { type: string }
+        creator_name: { type: string }
+        slide_count: { type: integer }
+        slides:
+          type: array
+          items: { $ref: "#/components/schemas/Slide" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    MeegleProject:
+      type: object
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        name: { type: string }
+        key: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        color: { type: string }
+        status: { type: string, enum: [planning, active, on_hold, completed, archived] }
+        owner_name: { type: string }
+        task_count: { type: integer }
+        done_count: { type: integer }
+    MeegleSprint:
+      type: object
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        name: { type: string }
+        goal: { type: string }
+        status: { type: string, enum: [planning, active, completed] }
+    MeegleTask:
+      type: object
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        sprint_id: { type: string, nullable: true }
+        title: { type: string }
+        description: { type: string }
+        status: { type: string, enum: [todo, in_progress, review, done] }
+        priority: { type: string, enum: [urgent, high, medium, low] }
+        assignee_name: { type: string }
+        estimate_hours: { type: number }
+        logged_hours: { type: number }
+        attachments: { type: array, items: { type: string } }
+    MeegleTaskComment:
+      type: object
+      properties:
+        id: { type: string }
+        task_id: { type: string }
+        user_name: { type: string }
+        comment: { type: string }
+        created_at: { type: string, format: date-time }
+    Webinar:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        speaker_name: { type: string }
+        speaker_title: { type: string }
+        status: { type: string, enum: [draft, scheduled, live, ended] }
+        scheduled_start: { type: string, format: date-time }
+        scheduled_end: { type: string, format: date-time }
+        max_attendees: { type: integer }
+        attendee_count: { type: integer }
+    WebinarQA:
+      type: object
+      properties:
+        id: { type: string }
+        user_name: { type: string }
+        question: { type: string }
+        upvotes: { type: integer }
+        is_answered: { type: boolean }
+        answer: { type: string }
+    WebinarPoll:
+      type: object
+      properties:
+        id: { type: string }
+        question: { type: string }
+        options: { type: array, items: { type: object } }
+        status: { type: string }
+    EmailMessage:
+      type: object
+      properties:
+        id: { type: string }
+        thread_id: { type: string }
+        folder: { type: string, enum: [inbox, sent, drafts, trash] }
+        sender_email: { type: string }
+        sender_name: { type: string }
+        recipients: { type: array, items: { type: object } }
+        subject: { type: string }
+        body_html: { type: string }
+        body_text: { type: string }
+        attachments: { type: array, items: { type: object } }
+        is_read: { type: boolean }
+        is_starred: { type: boolean }
+        created_at: { type: string, format: date-time }
+    MeetingRoom:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        building: { type: string }
+        floor: { type: string }
+        capacity: { type: integer }
+        equipment: { type: array, items: { type: string } }
+        status: { type: string, enum: [available, maintenance, closed] }
+    RoomBooking:
+      type: object
+      properties:
+        id: { type: string }
+        room_id: { type: string }
+        user_name: { type: string }
+        title: { type: string }
+        description: { type: string }
+        start_time: { type: string, format: date-time }
+        end_time: { type: string, format: date-time }
+        attendee_count: { type: integer }
+        status: { type: string }
+
+  responses:
+    Error:
+      description: error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    User:
+      description: user
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { data: { $ref: "#/components/schemas/User" } }
+    CalendarEvent:
+      description: calendar event
+      content:
+        application/json:
+          schema: { type: object, properties: { data: { $ref: "#/components/schemas/CalendarEvent" } } }
+    AdminSettings:
+      description: admin settings
+      content:
+        application/json:
+          schema: { type: object, properties: { data: { $ref: "#/components/schemas/AdminSettings" } } }
+    Tenant:
+      description: workspace
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { data: { $ref: "#/components/schemas/Tenant" } }
+    Department:
+      description: department
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: { data: { $ref: "#/components/schemas/Department" } }
+
+security:
+  - session: []
+  - bearer: []

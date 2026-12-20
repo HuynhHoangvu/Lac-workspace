@@ -1,0 +1,230 @@
+package notifications
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/id"
+)
+
+type store struct{ db *pgxpool.Pool }
+
+type Notification struct {
+	ID           string
+	TenantID     string
+	UserID       string
+	EventID      string
+	Type         string
+	Title        string
+	Body         string
+	ResourceType *string
+	ResourceID   *string
+	Data         json.RawMessage
+	ReadAt       *time.Time
+	CreatedAt    time.Time
+}
+
+type messageRecipient struct {
+	UserID         string
+	ConversationID string
+	Body           string
+}
+
+type Preferences struct {
+	TenantID      string
+	UserID        string
+	InAppMessages bool
+	PushMessages  bool
+	EmailDigest   string
+	UpdatedAt     time.Time
+}
+
+type PushDevice struct {
+	ID          string
+	UserID      string
+	Platform    string
+	Provider    string
+	PushToken   string
+	DeviceLabel string
+	LastSeenAt  time.Time
+	RevokedAt   *time.Time
+	CreatedAt   time.Time
+}
+
+func (s *store) messageRecipients(ctx context.Context, tenantID, messageID, actorID string) ([]messageRecipient, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT cm.user_id, m.conversation_id, left(m.content, 240)
+		FROM messages m
+		JOIN conversation_members cm ON cm.conversation_id=m.conversation_id AND cm.tenant_id=m.tenant_id
+		LEFT JOIN notification_preferences np ON np.tenant_id=cm.tenant_id AND np.user_id=cm.user_id
+		WHERE m.id=$1 AND m.tenant_id=$2 AND cm.user_id<>$3 AND cm.muted=false
+		  AND COALESCE(np.in_app_messages, true)=true`, messageID, tenantID, actorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []messageRecipient{}
+	for rows.Next() {
+		var r messageRecipient
+		if err := rows.Scan(&r.UserID, &r.ConversationID, &r.Body); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) createMessageNotifications(ctx context.Context, tenantID, eventID, messageID, actorID string) error {
+	recipients, err := s.messageRecipients(ctx, tenantID, messageID, actorID)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, r := range recipients {
+		data, _ := json.Marshal(map[string]string{"conversation_id": r.ConversationID})
+		_, err = tx.Exec(ctx, `
+			INSERT INTO notifications
+				(id, tenant_id, user_id, event_id, type, title, body, resource_type, resource_id, data)
+			VALUES ($1,$2,$3,$4,'message.created','Tin nhắn mới',$5,'message',$6,$7)
+			ON CONFLICT (user_id, event_id) DO NOTHING`, id.Prefixed("ntf"), tenantID, r.UserID, eventID, r.Body, messageID, data)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *store) list(ctx context.Context, tenantID, userID, before string, limit int) ([]Notification, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT id, tenant_id, user_id, event_id, type, title, body, resource_type, resource_id, data, read_at, created_at
+		FROM notifications
+		WHERE tenant_id=$1 AND user_id=$2 AND ($3='' OR id<$3)
+		ORDER BY id DESC LIMIT $4`, tenantID, userID, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Notification{}
+	for rows.Next() {
+		var n Notification
+		if err := rows.Scan(&n.ID, &n.TenantID, &n.UserID, &n.EventID, &n.Type, &n.Title, &n.Body, &n.ResourceType, &n.ResourceID, &n.Data, &n.ReadAt, &n.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) unreadCount(ctx context.Context, tenantID, userID string) (int, error) {
+	var count int
+	err := s.db.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE tenant_id=$1 AND user_id=$2 AND read_at IS NULL`, tenantID, userID).Scan(&count)
+	return count, err
+}
+
+func (s *store) markRead(ctx context.Context, tenantID, userID, notificationID string) error {
+	cmd, err := s.db.Exec(ctx, `UPDATE notifications SET read_at=COALESCE(read_at, now()) WHERE id=$1 AND tenant_id=$2 AND user_id=$3`, notificationID, tenantID, userID)
+	if err == nil && cmd.RowsAffected() == 0 {
+		return apperr.NotFound
+	}
+	return err
+}
+
+func (s *store) markAllRead(ctx context.Context, tenantID, userID string) error {
+	_, err := s.db.Exec(ctx, `UPDATE notifications SET read_at=now() WHERE tenant_id=$1 AND user_id=$2 AND read_at IS NULL`, tenantID, userID)
+	return err
+}
+
+func (s *store) getPreferences(ctx context.Context, tenantID, userID string) (Preferences, error) {
+	var p Preferences
+	err := s.db.QueryRow(ctx, `
+		INSERT INTO notification_preferences (tenant_id,user_id) VALUES ($1,$2)
+		ON CONFLICT (tenant_id,user_id) DO UPDATE SET tenant_id=EXCLUDED.tenant_id
+		RETURNING tenant_id,user_id,in_app_messages,push_messages,email_digest,updated_at`, tenantID, userID).Scan(
+		&p.TenantID, &p.UserID, &p.InAppMessages, &p.PushMessages, &p.EmailDigest, &p.UpdatedAt)
+	return p, err
+}
+
+func (s *store) updatePreferences(ctx context.Context, tenantID, userID string, inApp, push bool, digest string) (Preferences, error) {
+	var p Preferences
+	err := s.db.QueryRow(ctx, `
+		INSERT INTO notification_preferences (tenant_id,user_id,in_app_messages,push_messages,email_digest)
+		VALUES ($1,$2,$3,$4,$5)
+		ON CONFLICT (tenant_id,user_id) DO UPDATE SET in_app_messages=$3,push_messages=$4,email_digest=$5,updated_at=now()
+		RETURNING tenant_id,user_id,in_app_messages,push_messages,email_digest,updated_at`, tenantID, userID, inApp, push, digest).Scan(
+		&p.TenantID, &p.UserID, &p.InAppMessages, &p.PushMessages, &p.EmailDigest, &p.UpdatedAt)
+	return p, err
+}
+
+func (s *store) upsertDevice(ctx context.Context, userID, platform, provider, token, label string) (PushDevice, error) {
+	var d PushDevice
+	err := s.db.QueryRow(ctx, `
+		INSERT INTO push_devices (id,user_id,platform,provider,push_token,device_label)
+		VALUES ($1,$2,$3,$4,$5,$6)
+		ON CONFLICT (push_token) DO UPDATE SET user_id=$2,platform=$3,provider=$4,device_label=$6,last_seen_at=now(),revoked_at=NULL,updated_at=now()
+		RETURNING id,user_id,platform,provider,push_token,device_label,last_seen_at,revoked_at,created_at`,
+		id.Prefixed("dev"), userID, platform, provider, token, label).Scan(&d.ID, &d.UserID, &d.Platform, &d.Provider, &d.PushToken, &d.DeviceLabel, &d.LastSeenAt, &d.RevokedAt, &d.CreatedAt)
+	return d, err
+}
+
+func (s *store) listDevices(ctx context.Context, userID string) ([]PushDevice, error) {
+	rows, err := s.db.Query(ctx, `SELECT id,user_id,platform,provider,push_token,device_label,last_seen_at,revoked_at,created_at FROM push_devices WHERE user_id=$1 ORDER BY created_at DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PushDevice{}
+	for rows.Next() {
+		var d PushDevice
+		if err := rows.Scan(&d.ID, &d.UserID, &d.Platform, &d.Provider, &d.PushToken, &d.DeviceLabel, &d.LastSeenAt, &d.RevokedAt, &d.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) revokeDevice(ctx context.Context, userID, deviceID string) error {
+	cmd, err := s.db.Exec(ctx, `UPDATE push_devices SET revoked_at=now(),updated_at=now() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL`, deviceID, userID)
+	if err == nil && cmd.RowsAffected() == 0 {
+		return apperr.NotFound
+	}
+	return err
+}
+
+func (s *store) createNotes(ctx context.Context, n Note) error {
+	data, _ := json.Marshal(n.Data)
+	if n.Data == nil {
+		data = []byte("{}")
+	}
+	var rt, rid *string
+	if n.ResourceType != "" {
+		rt = &n.ResourceType
+	}
+	if n.ResourceID != "" {
+		rid = &n.ResourceID
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, uid := range n.UserIDs {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO notifications
+				(id, tenant_id, user_id, event_id, type, title, body, resource_type, resource_id, data)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+			ON CONFLICT (user_id, event_id) DO NOTHING`,
+			id.Prefixed("ntf"), n.TenantID, uid, n.Key, n.Type, n.Title, n.Body, rt, rid, data); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}

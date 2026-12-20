@@ -1,0 +1,29 @@
+# Production override. Dùng: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Thiếu biến nào thì compose báo lỗi ngay, không chạy bằng mật khẩu mặc định.
+# Cổng DB/Redis/MinIO/LiveKit không mở ra ngoài; chỉ api công khai (đặt sau reverse proxy TLS).
+services:
+  postgres:
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER bắt buộc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD bắt buộc}
+    ports: !reset []
+  redis:
+    ports: !reset []
+  minio:
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:?STORAGE_ACCESS_KEY bắt buộc}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:?STORAGE_SECRET_KEY bắt buộc}
+    ports: !reset []
+  livekit:
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?LIVEKIT_API_KEY bắt buộc}: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET bắt buộc}"
+  mcp:
+    environment:
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?MCP_AUTH_TOKEN bắt buộc}
+    ports: !reset []
+  api:
+    environment:
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?bắt buộc}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?bắt buộc}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?bắt buộc}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?bắt buộc}

@@ -1,0 +1,20 @@
+groups:
+  - name: lark
+    rules:
+      - alert: ApiDown
+        expr: up{job="api"} == 0
+        for: 2m
+      - alert: High5xxRate
+        expr: sum(rate(http_request_duration_seconds_count{status=~"5.."}[5m])) / sum(rate(http_request_duration_seconds_count[5m])) > 0.05
+        for: 5m
+      - alert: SlowP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 2
+        for: 10m
+      - alert: WebhookDispatcherStalled
+        expr: webhook_deliveries_overdue > 0
+        for: 5m
+      - alert: OutboxBacklog
+        expr: outbox_events_pending > 100 or outbox_events_failed > 0
+        for: 5m
+      - alert: AutomationFailures
+        expr: automation_runs_failed_1h > 10

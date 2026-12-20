@@ -1,0 +1,30 @@
+.env
+*.env.local
+/bin/
+/tmp/
+dist/
+node_modules/
+.pnpm-store/
+coverage/
+*.out
+*.test
+.DS_Store
+.idea/
+.vscode/
+services/api/bin/
+.vercel/
+.claude/
+
+# local only: working notes, agent files, mock checks, deploy targets
+_local/
+/docs/*
+!/docs/api/
+/PROJECT.md
+/tests/e2e/
+/apps/web/vercel.json
+
+# database dumps: never commit
+backups/
+.tmp-backup/
+*.dump
+*.dump.enc

@@ -1,0 +1,70 @@
+// Package meetings manages meeting room lifecycle and mints LiveKit access
+// tokens for joining a room (blueprint §7, §8).
+package meetings
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/reqctx"
+)
+
+// WorkspaceMembers reports a user's role in a tenant (implemented by
+// workspace.Service) — used to keep meetings scoped to workspace members.
+type WorkspaceMembers interface {
+	MemberRole(ctx context.Context, tenantID, userID string) (string, error)
+}
+
+type Service struct {
+	store      *store
+	wsm        WorkspaceMembers
+	liveKitURL string // public ws(s):// URL handed to clients
+	apiKey     string
+	apiSecret  string
+	tokenTTL   time.Duration
+}
+
+func (s *Service) CreateMeeting(ctx context.Context, title string) (Meeting, error) {
+	tenantID, me := reqctx.TenantID(ctx), reqctx.UserID(ctx)
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "Meeting"
+	}
+	m := Meeting{TenantID: tenantID, CreatedBy: me, Title: title, Status: "ACTIVE"}
+	return s.store.create(ctx, m)
+}
+
+func (s *Service) ListMeetings(ctx context.Context) ([]Meeting, error) {
+	return s.store.list(ctx, reqctx.TenantID(ctx))
+}
+
+// assertAccess checks the meeting exists in the caller's tenant. Returns
+// NotFound (never Forbidden) if not, so tenant scoping never leaks existence.
+func (s *Service) assertAccess(ctx context.Context, meetingID string) (Meeting, error) {
+	return s.store.byID(ctx, reqctx.TenantID(ctx), meetingID)
+}
+
+func (s *Service) IssueToken(ctx context.Context, meetingID string) (TokenDTO, error) {
+	m, err := s.assertAccess(ctx, meetingID)
+	if err != nil {
+		return TokenDTO{}, err
+	}
+	if s.apiKey == "" || s.apiSecret == "" {
+		return TokenDTO{}, apperr.Internal.WithFields(map[string]any{"livekit": "not configured"})
+	}
+	identity := reqctx.UserID(ctx)
+	tok, err := mintLiveKitJWT(s.apiKey, s.apiSecret, m.RoomName, identity, identity, s.ttl())
+	if err != nil {
+		return TokenDTO{}, apperr.Internal.WithCause(err)
+	}
+	return TokenDTO{Token: tok, URL: s.liveKitURL, RoomName: m.RoomName, Identity: identity}, nil
+}
+
+func (s *Service) ttl() time.Duration {
+	if s.tokenTTL <= 0 {
+		return 6 * time.Hour
+	}
+	return s.tokenTTL
+}

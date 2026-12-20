@@ -1,0 +1,52 @@
+// Package meetings wiring.
+package meetings
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/lark-platform/api/internal"
+	"github.com/lark-platform/api/internal/authz"
+)
+
+type Deps struct {
+	DB               *pgxpool.Pool
+	WorkspaceMembers WorkspaceMembers
+	LiveKitURL       string // public ws(s):// URL handed to clients (VITE_LIVEKIT_URL / LIVEKIT_PUBLIC_URL)
+	LiveKitAPIKey    string
+	LiveKitAPISecret string
+	TokenTTL         time.Duration
+}
+
+func New(d Deps) *Service {
+	return &Service{
+		store:      &store{db: d.DB},
+		wsm:        d.WorkspaceMembers,
+		liveKitURL: d.LiveKitURL,
+		apiKey:     d.LiveKitAPIKey,
+		apiSecret:  d.LiveKitAPISecret,
+		tokenTTL:   d.TokenTTL,
+	}
+}
+
+type module struct {
+	svc     *Service
+	require func(http.Handler) http.Handler
+	tenant  func(http.Handler) http.Handler
+}
+
+func NewModule(svc *Service, requireAuth, requireTenant func(http.Handler) http.Handler) internal.Module {
+	return &module{svc: svc, require: requireAuth, tenant: requireTenant}
+}
+
+func (m *module) Name() string { return "meetings" }
+
+func (m *module) Routes(r chi.Router) {
+	r.Route("/meetings", func(g chi.Router) {
+		g.Use(m.require, m.tenant, authz.ScopeByMethod("meetings"))
+		(&handler{svc: m.svc}).routes(g)
+	})
+}

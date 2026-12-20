@@ -1,0 +1,136 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: services/api/go.sum
+      - run: go mod download
+      - run: go vet ./...
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.13.2
+          working-directory: services/api
+      - run: go build ./...
+      - run: go test ./... -short
+
+  api-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lark
+          POSTGRES_PASSWORD: lark
+          POSTGRES_DB: lark
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lark" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 10
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: services/api/go.sum
+      - run: go install github.com/pressly/goose/v3/cmd/goose@v3.22.0
+      - run: goose -dir migrations postgres "postgres://lark:lark@localhost:5432/lark?sslmode=disable" up
+      # Run as the least-privilege role (like production) so row-level security is really enforced.
+      # TRUNCATE is granted only because the suite resets tables between tests.
+      - name: Create app role
+        run: |
+          PGPASSWORD=lark psql -h localhost -U lark -d lark -v ON_ERROR_STOP=1             -c "ALTER ROLE lark_app LOGIN PASSWORD 'lark_app'"             -c "GRANT TRUNCATE ON ALL TABLES IN SCHEMA public TO lark_app"
+      - run: go test ./tests -count=1 -p 1
+        env:
+          LARK_TEST_DATABASE_URL: postgres://lark_app:lark_app@localhost:5432/lark?sslmode=disable
+          LARK_TEST_ADMIN_DATABASE_URL: postgres://lark:lark@localhost:5432/lark?sslmode=disable
+          LARK_TEST_APP_DATABASE_URL: postgres://lark_app:lark_app@localhost:5432/lark?sslmode=disable
+          LARK_TEST_REDIS_ADDR: localhost:6379
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
+  realtime:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/realtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+          cache-dependency-path: services/realtime/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+
+  mcp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+          cache-dependency-path: services/mcp/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env
+      - run: docker compose build
