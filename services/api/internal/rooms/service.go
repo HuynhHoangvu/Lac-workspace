@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/ownership"
 	"github.com/lark-platform/api/shared/reqctx"
 )
 
@@ -22,6 +23,8 @@ func NewService(db *pgxpool.Pool) *Service {
 		db:    db,
 	}
 }
+
+const bookingOwner = `SELECT array_remove(ARRAY[user_id], NULL) FROM room_bookings WHERE id = $1 AND tenant_id = $2`
 
 func wrap(err error) error {
 	if err == nil {
@@ -62,6 +65,9 @@ func (s *Service) RoomByID(ctx context.Context, id string) (*MeetingRoom, error)
 }
 
 func (s *Service) CreateRoom(ctx context.Context, in CreateRoomInput) (*MeetingRoom, error) {
+	if err := ownership.RequireAdmin(ctx); err != nil {
+		return nil, err
+	}
 	tid := reqctx.TenantID(ctx)
 	if in.Capacity <= 0 {
 		in.Capacity = 8
@@ -71,12 +77,18 @@ func (s *Service) CreateRoom(ctx context.Context, in CreateRoomInput) (*MeetingR
 }
 
 func (s *Service) UpdateRoom(ctx context.Context, id string, in UpdateRoomInput) (*MeetingRoom, error) {
+	if err := ownership.RequireAdmin(ctx); err != nil {
+		return nil, err
+	}
 	tid := reqctx.TenantID(ctx)
 	r, err := s.store.UpdateRoom(ctx, tid, id, in)
 	return r, wrap(err)
 }
 
 func (s *Service) DeleteRoom(ctx context.Context, id string) error {
+	if err := ownership.RequireAdmin(ctx); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	return wrap(s.store.DeleteRoom(ctx, tid, id))
 }
@@ -115,6 +127,9 @@ func (s *Service) BookRoom(ctx context.Context, roomID string, in BookRoomInput)
 }
 
 func (s *Service) CancelBooking(ctx context.Context, bookingID string) error {
+	if err := ownership.Require(ctx, s.db, bookingOwner, bookingID); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	return wrap(s.store.CancelBooking(ctx, tid, bookingID))
 }

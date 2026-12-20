@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/ownership"
 	"github.com/lark-platform/api/shared/reqctx"
 	"github.com/lark-platform/api/shared/tenantref"
 )
@@ -23,6 +24,13 @@ func NewService(db *pgxpool.Pool) *Service {
 		db:    db,
 	}
 }
+
+// The host runs the webinar; attendees only register, ask and vote.
+const (
+	webinarHost = `SELECT array_remove(ARRAY[created_by], NULL) FROM webinars WHERE id = $1 AND tenant_id = $2`
+	qaHost      = `SELECT array_remove(ARRAY[w.created_by], NULL) FROM webinar_qa q
+		JOIN webinars w ON w.id = q.webinar_id WHERE q.id = $1 AND w.tenant_id = $2`
+)
 
 func wrap(err error) error {
 	if err == nil {
@@ -79,17 +87,26 @@ func (s *Service) CreateWebinar(ctx context.Context, in CreateWebinarInput) (*We
 }
 
 func (s *Service) UpdateWebinar(ctx context.Context, webinarID string, in UpdateWebinarInput) (*Webinar, error) {
+	if err := ownership.Require(ctx, s.db, webinarHost, webinarID); err != nil {
+		return nil, err
+	}
 	tid := reqctx.TenantID(ctx)
 	w, err := s.store.UpdateWebinar(ctx, tid, webinarID, in)
 	return w, wrap(err)
 }
 
 func (s *Service) DeleteWebinar(ctx context.Context, webinarID string) error {
+	if err := ownership.Require(ctx, s.db, webinarHost, webinarID); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	return wrap(s.store.DeleteWebinar(ctx, tid, webinarID))
 }
 
 func (s *Service) SetWebinarStatus(ctx context.Context, webinarID, status string) error {
+	if err := ownership.Require(ctx, s.db, webinarHost, webinarID); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	return wrap(s.store.UpdateWebinarStatus(ctx, tid, webinarID, status))
 }
@@ -135,6 +152,9 @@ func (s *Service) UpvoteQA(ctx context.Context, qaID string) error {
 }
 
 func (s *Service) AnswerQA(ctx context.Context, qaID string, in AnswerQAInput) error {
+	if err := ownership.Require(ctx, s.db, qaHost, qaID); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	return wrap(s.store.AnswerQA(ctx, tid, qaID, in.Answer))
 }
@@ -146,6 +166,9 @@ func (s *Service) Polls(ctx context.Context, webinarID string) ([]Poll, error) {
 }
 
 func (s *Service) CreatePoll(ctx context.Context, webinarID string, in CreatePollInput) (*Poll, error) {
+	if err := ownership.Require(ctx, s.db, webinarHost, webinarID); err != nil {
+		return nil, err
+	}
 	tid := reqctx.TenantID(ctx)
 	if err := tenantref.Check(ctx, s.db, tenantref.Webinars, tid, webinarID); err != nil {
 		return nil, err

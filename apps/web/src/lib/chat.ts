@@ -80,6 +80,7 @@ export function useSendMessage(convId: string) {
 
 export function useMarkRead(convId: string) {
   return useMutation({
+    meta: { silent: true },
     mutationFn: (messageId: string) =>
       api(`/conversations/${convId}/read`, {
         method: "POST",

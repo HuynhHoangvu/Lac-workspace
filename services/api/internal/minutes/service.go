@@ -11,6 +11,7 @@ import (
 
 	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/id"
+	"github.com/lark-platform/api/shared/ownership"
 	"github.com/lark-platform/api/shared/reqctx"
 	"github.com/lark-platform/api/shared/tenantref"
 )
@@ -23,6 +24,9 @@ type Service struct {
 func NewService(db *pgxpool.Pool) *Service {
 	return &Service{store: newStore(db), db: db}
 }
+
+// Only the person who wrote the minutes, or an admin, may rewrite or delete them.
+const minuteOwner = `SELECT ARRAY[creator_id] FROM meeting_minutes WHERE id = $1 AND tenant_id = $2`
 
 func wrap(err error) error {
 	if err == nil {
@@ -102,6 +106,9 @@ func (s *Service) CreateMinute(ctx context.Context, in CreateMinuteInput) (Minut
 }
 
 func (s *Service) UpdateMinute(ctx context.Context, minuteID string, in UpdateMinuteInput) (Minute, error) {
+	if err := ownership.Require(ctx, s.db, minuteOwner, minuteID); err != nil {
+		return Minute{}, err
+	}
 	tid := reqctx.TenantID(ctx)
 	m, err := s.store.minuteByID(ctx, tid, minuteID)
 	if err != nil {
@@ -140,6 +147,9 @@ func (s *Service) UpdateMinute(ctx context.Context, minuteID string, in UpdateMi
 }
 
 func (s *Service) DeleteMinute(ctx context.Context, minuteID string) error {
+	if err := ownership.Require(ctx, s.db, minuteOwner, minuteID); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	return wrap(s.store.deleteMinute(ctx, tid, minuteID))
 }
@@ -173,6 +183,9 @@ func (s *Service) ToggleActionItem(ctx context.Context, minuteID, itemID string,
 // GenerateAISummary synthesizes the transcript and meeting notes into an executive summary,
 // key takeaways, and action items.
 func (s *Service) GenerateAISummary(ctx context.Context, minuteID string) (Minute, error) {
+	if err := ownership.Require(ctx, s.db, minuteOwner, minuteID); err != nil {
+		return Minute{}, err
+	}
 	tid := reqctx.TenantID(ctx)
 	m, err := s.store.minuteByID(ctx, tid, minuteID)
 	if err != nil {

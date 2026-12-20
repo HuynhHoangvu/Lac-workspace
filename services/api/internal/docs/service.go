@@ -291,7 +291,8 @@ func (s *Service) IssueCollabToken(ctx context.Context, docID string) (string, e
 }
 
 // VerifyCollabToken is called by the realtime sidecar. It does NOT consume the
-// token (the sidecar may reconnect within the TTL).
+// token (the sidecar may reconnect within the TTL). The token only says who is asking: access is
+// decided again on every call, so removing a member or a grant takes effect while a document is open.
 func (s *Service) VerifyCollabToken(ctx context.Context, token string) (collabClaims, error) {
 	raw, err := s.tokens.Peek(ctx, token)
 	if err != nil {
@@ -300,6 +301,19 @@ func (s *Service) VerifyCollabToken(ctx context.Context, token string) (collabCl
 	var c collabClaims
 	if json.Unmarshal([]byte(raw), &c) != nil {
 		return collabClaims{}, apperr.Unauthorized
+	}
+	ctx = reqctx.WithTenant(reqctx.WithIdentity(ctx, reqctx.Identity{UserID: c.UserID}), reqctx.Tenant{ID: c.TenantID})
+	role, err := s.store.activeRole(ctx, c.TenantID, c.UserID)
+	if err != nil {
+		return collabClaims{}, err
+	}
+	ctx = reqctx.WithTenant(ctx, reqctx.Tenant{ID: c.TenantID, Role: role})
+	d, err := s.loadForRead(ctx, c.DocumentID)
+	if err != nil {
+		return collabClaims{}, err
+	}
+	if _, c.CanWrite, err = s.access(ctx, d); err != nil {
+		return collabClaims{}, apperr.Internal.WithCause(err)
 	}
 	return c, nil
 }

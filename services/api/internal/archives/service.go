@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/fileaccess"
+	"github.com/lark-platform/api/shared/ownership"
 	"github.com/lark-platform/api/shared/reqctx"
 )
 
@@ -139,6 +141,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Record, error) {
 	if !contains(visible(t.Role), in.SecurityLevel) {
 		return Record{}, apperr.Forbidden
 	}
+	if in.FileID != nil && *in.FileID != "" {
+		if err := fileaccess.Check(ctx, s.db, *in.FileID); err != nil {
+			return Record{}, apperr.Validation.WithFields(map[string]any{"file_id": "not found"})
+		}
+	}
 	now := time.Now()
 	var expires *time.Time
 	if y, ok := retentionYears[in.RetentionPeriod]; ok {
@@ -172,6 +179,13 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Record, error) {
 // attestation by the logged-in user, not a qualified e-signature; upgrade with a CA in Phase D.
 func (s *Service) Sign(ctx context.Context, id string) (Record, error) {
 	t, _ := reqctx.TenantFrom(ctx)
+	// Read first: a record above the caller's level stays NotFound.
+	if _, err := s.Get(ctx, id); err != nil {
+		return Record{}, err
+	}
+	if err := ownership.Require(ctx, s.db, `SELECT ARRAY[created_by] FROM archive_records WHERE id = $1 AND tenant_id = $2`, id); err != nil {
+		return Record{}, err
+	}
 	ident, _ := reqctx.IdentityFrom(ctx)
 	r, err := scan(s.db.QueryRow(ctx, `UPDATE archive_records SET has_digital_signature=true, signed_by=$3, signed_at=now()
 		WHERE tenant_id=$1 AND id=$2 AND security_level = ANY($4) AND NOT has_digital_signature RETURNING `+cols,

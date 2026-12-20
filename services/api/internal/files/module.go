@@ -38,6 +38,7 @@ type createReq struct {
 	ContentType string `json:"content_type" validate:"omitempty,max=255"`
 	SizeBytes   int64  `json:"size_bytes" validate:"required,gt=0"`
 	FolderID    string `json:"folder_id" validate:"omitempty,max=128"`
+	Drive       bool   `json:"drive"` // a Drive file at root; false = an attachment
 }
 type confirmReq struct {
 	SizeBytes int64 `json:"size_bytes" validate:"gte=0"`
@@ -188,7 +189,7 @@ func (m *module) Routes(r chi.Router) {
 				httpx.Fail(w, r, err)
 				return
 			}
-			up, err := m.svc.CreatePendingUploadInFolder(r.Context(), in.Filename, in.ContentType, in.SizeBytes, in.FolderID)
+			up, err := m.svc.CreatePendingUpload(r.Context(), in.Filename, in.ContentType, in.SizeBytes, in.FolderID, in.Drive)
 			if err != nil {
 				httpx.Fail(w, r, err)
 				return

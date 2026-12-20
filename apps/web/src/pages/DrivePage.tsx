@@ -145,6 +145,7 @@ export function DrivePage() {
         try {
           const targetFolderId = await resolveFolderId(item.pathSegments);
           await uploadFile(item.file, {
+            drive: true,
             folderId: targetFolderId,
             onProgress: (pct) => updateTask(task.id, { progress: pct }),
           });

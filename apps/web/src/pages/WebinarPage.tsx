@@ -475,15 +475,20 @@ function QASection({ webinarId }: { webinarId: string }) {
   const handleAsk = (e: React.FormEvent) => {
     e.preventDefault();
     if (!questionText.trim()) return;
-    askQA.mutate({ webinarId, question: questionText.trim() });
-    setQuestionText("");
+    askQA.mutate({ webinarId, question: questionText.trim() }, { onSuccess: () => setQuestionText("") });
   };
 
   const handleSendAnswer = (qaId: string) => {
     if (!answerText.trim()) return;
-    answerQA.mutate({ qaId, webinarId, answer: answerText.trim() });
-    setAnsweringQaId(null);
-    setAnswerText("");
+    answerQA.mutate(
+      { qaId, webinarId, answer: answerText.trim() },
+      {
+        onSuccess: () => {
+          setAnsweringQaId(null);
+          setAnswerText("");
+        },
+      },
+    );
   };
 
   return (

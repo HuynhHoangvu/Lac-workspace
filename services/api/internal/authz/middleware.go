@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -84,12 +85,43 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 	})
 }
 
+// guestWrites is everything a GUEST may change. Guests take part in what they were invited to
+// (talk, answer, look after their own inbox) but create, edit and delete nothing else. It is a list
+// of what is allowed, so a new route is closed to guests until it is added here.
+var guestWrites = regexp.MustCompile(`^/api/v1/(` + strings.Join([]string{
+	`conversations/[^/]+/(messages|read|typing)`,
+	`messages/[^/]+(/reactions)?`,
+	`files/?`,
+	`files/[^/]+/confirm`,
+	`calendar/events/[^/]+/rsvp`,
+	`documents/[^/]+/collab-token`,
+	`email/messages/[^/]+/(read|star)`,
+	`forms/[^/]+/responses`,
+	`meetings/[^/]+/token`,
+	`notifications/.+`,
+	`webinars/[^/]+/(register|qa)`,
+	`webinars/qa/[^/]+/upvote`,
+	`webinars/polls/[^/]+/vote`,
+}, "|") + `)$`)
+
+func guestMayNot(r *http.Request, role string) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return role == "GUEST" && !guestWrites.MatchString(r.URL.Path)
+}
+
 // RequireTenant resolves the active workspace from the {workspaceID} URL param
 // or the X-Workspace-Id header, then loads the caller's role. A bearer principal
 // already has its tenant set by RequireAuth, so this passes through.
 func (m *Middleware) RequireTenant(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := reqctx.TenantFrom(r.Context()); ok {
+		if t, ok := reqctx.TenantFrom(r.Context()); ok {
+			if guestMayNot(r, t.Role) {
+				httpx.Fail(w, r, apperr.Forbidden)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -114,6 +146,10 @@ func (m *Middleware) RequireTenant(next http.Handler) http.Handler {
 		if err != nil {
 			// Not a member -> 404, not 403: don't reveal the tenant exists.
 			httpx.Fail(w, r, apperr.NotFound)
+			return
+		}
+		if guestMayNot(r, role) {
+			httpx.Fail(w, r, apperr.Forbidden)
 			return
 		}
 		ctx := reqctx.WithTenant(r.Context(), reqctx.Tenant{ID: tid, Role: role})

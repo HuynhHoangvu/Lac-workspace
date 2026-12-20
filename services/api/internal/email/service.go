@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/fileaccess"
 	"github.com/lark-platform/api/shared/reqctx"
 )
 
@@ -85,6 +86,13 @@ func (s *Service) SendEmail(ctx context.Context, in SendEmailInput) (*EmailMessa
 	senderEmail, senderName, err := s.getUser(ctx, uid)
 	if err != nil {
 		return nil, err
+	}
+	ids := make([]string, len(in.Attachments))
+	for i, a := range in.Attachments {
+		ids[i] = a.ID
+	}
+	if err := fileaccess.Check(ctx, s.db, ids...); err != nil {
+		return nil, apperr.Validation.WithFields(map[string]any{"attachments": "not found"})
 	}
 
 	m, err := s.store.SendEmail(ctx, tid, senderEmail, senderName, in)

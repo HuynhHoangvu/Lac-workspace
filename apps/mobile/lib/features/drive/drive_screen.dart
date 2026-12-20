@@ -138,6 +138,7 @@ class _DriveScreenState extends State<DriveScreen> {
             'filename': pf.name,
             'content_type': 'application/octet-stream',
             'size_bytes': size,
+            'drive': true,
             if (_currentFolderId != null) 'folder_id': _currentFolderId,
           },
         );

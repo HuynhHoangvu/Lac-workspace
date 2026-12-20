@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/fileaccess"
+	"github.com/lark-platform/api/shared/ownership"
 	"github.com/lark-platform/api/shared/reqctx"
 	"github.com/lark-platform/api/shared/tenantref"
 )
@@ -23,6 +25,8 @@ func NewService(db *pgxpool.Pool) *Service {
 		db:    db,
 	}
 }
+
+const deckOwner = `SELECT ARRAY[created_by] FROM slide_decks WHERE id = $1 AND tenant_id = $2`
 
 func wrap(err error) error {
 	if err == nil {
@@ -82,6 +86,9 @@ func (s *Service) UpdateDeck(ctx context.Context, id string, in UpdateDeckInput)
 }
 
 func (s *Service) DeleteDeck(ctx context.Context, id string) error {
+	if err := ownership.Require(ctx, s.db, deckOwner, id); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	err := s.store.DeleteDeck(ctx, tid, id)
 	return wrap(err)
@@ -98,7 +105,7 @@ func (s *Service) CreateSlide(ctx context.Context, deckID string, in CreateSlide
 
 func (s *Service) UpdateSlide(ctx context.Context, slideID string, in UpdateSlideInput) (*Slide, error) {
 	tid := reqctx.TenantID(ctx)
-	if err := tenantref.CheckAll(ctx, s.db, tenantref.Files, tid, in.Attachments); err != nil {
+	if err := fileaccess.Check(ctx, s.db, in.Attachments...); err != nil {
 		return nil, err
 	}
 	slide, err := s.store.UpdateSlide(ctx, tid, slideID, in)

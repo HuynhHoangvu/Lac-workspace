@@ -45,6 +45,8 @@ export type PendingUpload = {
 
 export type UploadOptions = {
   folderId?: string;
+  /** A Drive file the workspace can see. Without it the file is a private attachment. */
+  drive?: boolean;
   onProgress?: (percent: number) => void;
 };
 
@@ -78,6 +80,7 @@ export async function uploadFile(
       filename: file.name,
       content_type: file.type || "application/octet-stream",
       size_bytes: file.size,
+      ...(options?.drive ? { drive: true } : {}),
       ...(options?.folderId ? { folder_id: options.folderId } : {}),
     }),
   });

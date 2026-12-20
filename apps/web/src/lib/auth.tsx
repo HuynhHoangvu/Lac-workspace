@@ -1,6 +1,6 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError } from "./api";
+import { api, ApiError, SESSION_EVENT } from "./api";
 
 export type Me = {
   id: string;
@@ -35,6 +35,14 @@ const AuthContext = createContext<AuthValue>({ me: undefined, loading: true });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { data, isLoading } = useMeQuery();
+  const qc = useQueryClient();
+  // Ask /me again instead of trusting one 401: if the session is really over, `me` becomes null and
+  // RequireAuth sends the user to the login page.
+  useEffect(() => {
+    const check = () => void qc.invalidateQueries({ queryKey: meKey });
+    window.addEventListener(SESSION_EVENT, check);
+    return () => window.removeEventListener(SESSION_EVENT, check);
+  }, [qc]);
   return (
     <AuthContext.Provider value={{ me: data, loading: isLoading }}>{children}</AuthContext.Provider>
   );
@@ -47,7 +55,12 @@ export function useLogin() {
   return useMutation({
     mutationFn: (input: { email: string; password: string; otp?: string }) =>
       api<Me>("/auth/login", { method: "POST", body: JSON.stringify(input) }),
-    onSuccess: (me) => qc.setQueryData(meKey, me),
+    meta: { silent: true },
+    onSuccess: (me) => {
+      // Another person may be signing in after an expired session: drop what the last one loaded.
+      qc.removeQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] });
+      qc.setQueryData(meKey, me);
+    },
   });
 }
 
@@ -55,6 +68,7 @@ export function useRegister() {
   return useMutation({
     mutationFn: (input: { email: string; password: string; name: string }) =>
       api<Me>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
+    meta: { silent: true },
   });
 }
 
@@ -67,10 +81,10 @@ export function useProviders() {
 }
 
 export function useLogout() {
-  const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
-    onSuccess: () => qc.setQueryData(meKey, null),
+    // A full load, so nothing of this person stays in memory for the next one.
+    onSuccess: () => window.location.assign("/login"),
   });
 }
 

@@ -483,8 +483,7 @@ function TaskDetailModal({
       estimate_hours: Number(estimateHours),
       logged_hours: Number(loggedHours),
       attachments,
-    });
-    onClose();
+    }, { onSuccess: onClose });
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -504,11 +503,10 @@ function TaskDetailModal({
   const handleAddComment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentText.trim()) return;
-    createComment.mutate({
-      taskId: task.id,
-      comment: commentText.trim(),
-    });
-    setCommentText("");
+    createComment.mutate(
+      { taskId: task.id, comment: commentText.trim() },
+      { onSuccess: () => setCommentText("") },
+    );
   };
 
   return (

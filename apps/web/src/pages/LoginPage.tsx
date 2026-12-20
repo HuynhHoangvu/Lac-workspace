@@ -20,7 +20,8 @@ export function GoogleIcon() {
 export function LoginPage() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
-  const next = sp.get("next") || "/";
+  const wanted = sp.get("next") ?? "";
+  const next = /^\/(?![/\\])/.test(wanted) ? wanted : "/"; // only paths inside this app
   const login = useLogin();
   const providers = useProviders();
   const [email, setEmail] = useState("");

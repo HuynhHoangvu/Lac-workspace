@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/ownership"
 	"github.com/lark-platform/api/shared/reqctx"
 	"github.com/lark-platform/api/shared/tenantref"
 )
@@ -23,6 +24,14 @@ func NewService(db *pgxpool.Pool) *Service {
 		db:    db,
 	}
 }
+
+// Everyone in the company reads OKRs; only the person in charge (or an admin) changes them. The
+// owner of an objective also runs its key results.
+const (
+	objectiveOwner = `SELECT ARRAY[owner_id] FROM okr_objectives WHERE id = $1 AND tenant_id = $2`
+	keyResultOwner = `SELECT ARRAY[k.owner_id, o.owner_id] FROM okr_key_results k
+		JOIN okr_objectives o ON o.id = k.objective_id WHERE k.id = $1 AND o.tenant_id = $2`
+)
 
 func wrap(err error) error {
 	if err == nil {
@@ -59,6 +68,9 @@ func (s *Service) Cycles(ctx context.Context) ([]Cycle, error) {
 }
 
 func (s *Service) CreateCycle(ctx context.Context, in CreateCycleInput) (*Cycle, error) {
+	if err := ownership.RequireAdmin(ctx); err != nil {
+		return nil, err
+	}
 	tid := reqctx.TenantID(ctx)
 	if strings.TrimSpace(in.Title) == "" {
 		return nil, apperr.Validation.WithFields(map[string]any{"title": "required"})
@@ -158,18 +170,27 @@ func (s *Service) CreateObjective(ctx context.Context, in CreateObjectiveInput) 
 }
 
 func (s *Service) UpdateObjective(ctx context.Context, id string, in UpdateObjectiveInput) (*Objective, error) {
+	if err := ownership.Require(ctx, s.db, objectiveOwner, id); err != nil {
+		return nil, err
+	}
 	tid := reqctx.TenantID(ctx)
 	obj, err := s.store.UpdateObjective(ctx, tid, id, in)
 	return obj, wrap(err)
 }
 
 func (s *Service) DeleteObjective(ctx context.Context, id string) error {
+	if err := ownership.Require(ctx, s.db, objectiveOwner, id); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	err := s.store.DeleteObjective(ctx, tid, id)
 	return wrap(err)
 }
 
 func (s *Service) CreateKeyResult(ctx context.Context, in CreateKeyResultInput) (*KeyResult, error) {
+	if err := ownership.Require(ctx, s.db, objectiveOwner, in.ObjectiveID); err != nil {
+		return nil, err
+	}
 	tid := reqctx.TenantID(ctx)
 	uid := reqctx.UserID(ctx)
 	if strings.TrimSpace(in.Title) == "" {
@@ -196,18 +217,27 @@ func (s *Service) CreateKeyResult(ctx context.Context, in CreateKeyResultInput) 
 }
 
 func (s *Service) UpdateKeyResult(ctx context.Context, id string, in UpdateKeyResultInput) (*KeyResult, error) {
+	if err := ownership.Require(ctx, s.db, keyResultOwner, id); err != nil {
+		return nil, err
+	}
 	tid := reqctx.TenantID(ctx)
 	kr, err := s.store.UpdateKeyResult(ctx, tid, id, in)
 	return kr, wrap(err)
 }
 
 func (s *Service) DeleteKeyResult(ctx context.Context, id string) error {
+	if err := ownership.Require(ctx, s.db, keyResultOwner, id); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	err := s.store.DeleteKeyResult(ctx, tid, id)
 	return wrap(err)
 }
 
 func (s *Service) CreateCheckin(ctx context.Context, keyResultID string, in CreateCheckinInput) (*Checkin, error) {
+	if err := ownership.Require(ctx, s.db, keyResultOwner, keyResultID); err != nil {
+		return nil, err
+	}
 	tid := reqctx.TenantID(ctx)
 	uid := reqctx.UserID(ctx)
 	name, _ := s.getUserInfo(ctx, uid)

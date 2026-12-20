@@ -159,7 +159,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 	r.Use(httpx.RequestID, observe.Middleware, httpx.Recover, httpx.ClientIP, httpx.AccessLog, limitBody(maxRequestBody))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{cfg.WebBaseURL},
-		AllowedMethods:   []string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Content-Type", "Authorization", "X-Workspace-Id", "X-Request-Id"},
 		AllowCredentials: true,
 	}))

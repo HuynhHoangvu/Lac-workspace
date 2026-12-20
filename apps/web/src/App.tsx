@@ -53,8 +53,11 @@ const VerifyEmailPage = lazy(() => import("./pages/AuthActionPages").then((m) =>
 
 function RequireAuth({ children }: { children: JSX.Element }) {
   const { me, loading } = useAuth();
+  const { pathname, search } = useLocation();
   if (loading) return <div className="p-6 text-sm text-gray-400">Loading…</div>;
-  return me ? children : <Navigate to="/login" replace />;
+  if (me) return children;
+  const here = pathname + search;
+  return <Navigate to={here === "/" ? "/login" : `/login?next=${encodeURIComponent(here)}`} replace />;
 }
 
 // Wraps a single routed page's element so it smoothly animates in whenever the

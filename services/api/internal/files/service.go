@@ -13,7 +13,9 @@ import (
 
 	"github.com/lark-platform/api/infrastructure/storage"
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/fileaccess"
 	"github.com/lark-platform/api/shared/id"
+	"github.com/lark-platform/api/shared/ownership"
 	"github.com/lark-platform/api/shared/reqctx"
 )
 
@@ -79,13 +81,10 @@ func sanitizeFolderName(name string) string {
 	return out
 }
 
-// CreatePendingUpload records a pending file at root and returns a presigned PUT URL.
-func (s *Service) CreatePendingUpload(ctx context.Context, filename, contentType string, size int64) (PendingUpload, error) {
-	return s.CreatePendingUploadInFolder(ctx, filename, contentType, size, "")
-}
-
-// CreatePendingUploadInFolder records a pending file inside an optional folder.
-func (s *Service) CreatePendingUploadInFolder(ctx context.Context, filename, contentType string, size int64, folderID string) (PendingUpload, error) {
+// CreatePendingUpload records a pending file and returns a presigned PUT URL. With inDrive (or a
+// folder) it is a Drive file that the workspace can see; otherwise it is an attachment, private to
+// the uploader until it is attached to something.
+func (s *Service) CreatePendingUpload(ctx context.Context, filename, contentType string, size int64, folderID string, inDrive bool) (PendingUpload, error) {
 	if size <= 0 || size > maxUploadBytes {
 		return PendingUpload{}, apperr.Validation.WithFields(map[string]any{"size_bytes": "1..1073741824"})
 	}
@@ -99,6 +98,10 @@ func (s *Service) CreatePendingUploadInFolder(ctx context.Context, filename, con
 			return PendingUpload{}, err
 		}
 		fPtr = &folderID
+		inDrive = true
+	}
+	if t, _ := reqctx.TenantFrom(ctx); inDrive && t.Role == "GUEST" {
+		return PendingUpload{}, apperr.Forbidden
 	}
 
 	fid := id.New()
@@ -107,7 +110,7 @@ func (s *Service) CreatePendingUploadInFolder(ctx context.Context, filename, con
 
 	f := File{
 		ID: fid, TenantID: tenantID, OwnerID: reqctx.UserID(ctx),
-		FolderID: fPtr, StorageKey: key, Filename: safeName, ContentType: contentType,
+		FolderID: fPtr, InDrive: inDrive, StorageKey: key, Filename: safeName, ContentType: contentType,
 		SizeBytes: size, Status: "pending",
 	}
 	if err := s.store.create(ctx, f); err != nil {
@@ -150,6 +153,9 @@ func (s *Service) Confirm(ctx context.Context, fileID string, _ int64) (File, er
 
 // Get returns metadata plus a fresh presigned download URL for a ready file.
 func (s *Service) Get(ctx context.Context, fileID string) (File, string, error) {
+	if err := fileaccess.Check(ctx, s.store.db, fileID); err != nil {
+		return File{}, "", err
+	}
 	f, err := s.store.get(ctx, reqctx.TenantID(ctx), fileID)
 	if err != nil {
 		return File{}, "", err
@@ -164,8 +170,14 @@ func (s *Service) Get(ctx context.Context, fileID string) (File, string, error) 
 	return f, dl, nil
 }
 
-// AllReady reports whether all fileIDs are ready files in the caller's tenant.
+// AllReady reports whether all fileIDs are ready files that the caller may open (and so may attach).
 func (s *Service) AllReady(ctx context.Context, fileIDs []string) (bool, error) {
+	if err := fileaccess.Check(ctx, s.store.db, fileIDs...); err != nil {
+		if errors.Is(err, apperr.NotFound) {
+			return false, nil
+		}
+		return false, err
+	}
 	tenantID := reqctx.TenantID(ctx)
 	for _, fid := range fileIDs {
 		f, err := s.store.get(ctx, tenantID, fid)
@@ -202,11 +214,11 @@ func (s *Service) ListDrive(ctx context.Context, folderID, search string) (Drive
 	if err != nil {
 		return DriveListing{}, apperr.Internal.WithCause(err)
 	}
-	files, err := s.store.listFiles(ctx, tenantID, fPtr, strings.TrimSpace(search))
+	files, err := s.store.listFiles(ctx, tenantID, reqctx.UserID(ctx), fPtr, strings.TrimSpace(search))
 	if err != nil {
 		return DriveListing{}, apperr.Internal.WithCause(err)
 	}
-	stats, err := s.store.stats(ctx, tenantID)
+	stats, err := s.store.stats(ctx, tenantID, reqctx.UserID(ctx))
 	if err != nil {
 		return DriveListing{}, apperr.Internal.WithCause(err)
 	}
@@ -290,10 +302,26 @@ func (s *Service) EnsureFolderPath(ctx context.Context, parentID string, segment
 	return leaf, nil
 }
 
+const (
+	folderOwner = `SELECT ARRAY[owner_id] FROM drive_folders WHERE id = $1 AND tenant_id = $2`
+	fileOwner   = `SELECT ARRAY[owner_id] FROM files WHERE id = $1 AND tenant_id = $2`
+)
+
+// mayChangeFile: the caller can see the file, and uploaded it or is an admin.
+func (s *Service) mayChangeFile(ctx context.Context, fileID string) error {
+	if err := fileaccess.Check(ctx, s.store.db, fileID); err != nil {
+		return err
+	}
+	return ownership.Require(ctx, s.store.db, fileOwner, fileID)
+}
+
 func (s *Service) UpdateFolder(ctx context.Context, folderID string, name *string, parentID *string, clearParent bool) (Folder, error) {
 	tenantID := reqctx.TenantID(ctx)
 	if name == nil && parentID == nil && !clearParent {
 		return s.store.getFolder(ctx, tenantID, folderID)
+	}
+	if err := ownership.Require(ctx, s.store.db, folderOwner, folderID); err != nil {
+		return Folder{}, err
 	}
 	var safeName *string
 	if name != nil {
@@ -324,11 +352,26 @@ func (s *Service) UpdateFolder(ctx context.Context, folderID string, name *strin
 }
 
 func (s *Service) DeleteFolder(ctx context.Context, folderID string) error {
+	if err := ownership.Require(ctx, s.store.db, folderOwner, folderID); err != nil {
+		return err
+	}
+	if ownership.RequireAdmin(ctx) != nil {
+		others, err := s.store.holdsOthersItems(ctx, reqctx.TenantID(ctx), folderID, reqctx.UserID(ctx))
+		if err != nil {
+			return apperr.Internal.WithCause(err)
+		}
+		if others {
+			return apperr.Forbidden.WithMessage("Thư mục đang có tệp hoặc thư mục của người khác, hãy nhờ quản trị viên xóa")
+		}
+	}
 	return s.store.deleteFolder(ctx, reqctx.TenantID(ctx), folderID)
 }
 
 func (s *Service) UpdateFile(ctx context.Context, fileID string, filename *string, folderID *string, clearFolder bool) (File, error) {
 	tenantID := reqctx.TenantID(ctx)
+	if err := s.mayChangeFile(ctx, fileID); err != nil {
+		return File{}, err
+	}
 	if filename == nil && folderID == nil && !clearFolder {
 		return s.store.get(ctx, tenantID, fileID)
 	}
@@ -346,5 +389,8 @@ func (s *Service) UpdateFile(ctx context.Context, fileID string, filename *strin
 }
 
 func (s *Service) DeleteFile(ctx context.Context, fileID string) error {
+	if err := s.mayChangeFile(ctx, fileID); err != nil {
+		return err
+	}
 	return s.store.deleteFile(ctx, reqctx.TenantID(ctx), fileID)
 }

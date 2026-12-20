@@ -23,15 +23,27 @@ export function useChatSocket() {
     const url = `${API_BASE.replace(/^http/, "ws")}/api/v1/ws?workspace=${encodeURIComponent(ws)}`;
     let socket: WebSocket | null = null;
     let closed = false;
+    let timer = 0;
     let retry = 0;
+    let dropped = false;
 
     const connect = () => {
       socket = new WebSocket(url);
-      socket.onopen = () => (retry = 0);
+      socket.onopen = () => {
+        retry = 0;
+        // Whatever was sent while we were away never reaches this socket: load it.
+        if (dropped) {
+          void qc.invalidateQueries({ queryKey: ["messages"] });
+          void qc.invalidateQueries({ queryKey: ["conversations", ws] });
+          void qc.invalidateQueries({ queryKey: ["notifications"] });
+        }
+        dropped = false;
+      };
       socket.onclose = () => {
         if (closed) return;
+        dropped = true;
         retry = Math.min(retry + 1, 6);
-        setTimeout(connect, 500 * 2 ** retry);
+        timer = window.setTimeout(connect, 500 * 2 ** retry);
       };
       socket.onmessage = (ev) => {
         let env: Envelope;
@@ -78,6 +90,7 @@ export function useChatSocket() {
     connect();
     return () => {
       closed = true;
+      window.clearTimeout(timer);
       socket?.close();
     };
   }, [ws, qc]);

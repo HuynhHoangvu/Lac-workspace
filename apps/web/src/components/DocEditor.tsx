@@ -165,7 +165,7 @@ function useSlashMenu(editor: Editor | null) {
 export function DocEditor({ docId, docTitle = "Tài liệu" }: { docId: string; docTitle?: string }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const ydoc = useMemo(() => new Y.Doc(), []);
-  const [status, setStatus] = useState<"connecting" | "connected" | "error">("connecting");
+  const [status, setStatus] = useState<"connecting" | "connected" | "error" | "denied">("connecting");
   const [isA4Mode, setIsA4Mode] = useState(true);
   const [provider, setProvider] = useState<HocuspocusProvider | null>(null);
   const providerRef = useRef<HocuspocusProvider | null>(null);
@@ -181,12 +181,20 @@ export function DocEditor({ docId, docTitle = "Tài liệu" }: { docId: string; 
     getCollabToken(docId)
       .then(({ token, sidecar_url }) => {
         if (cancelled) return;
+        // Access was withdrawn, or the ticket is too old. Stop: anything typed now would be lost.
+        const denied = () => {
+          setStatus("denied");
+          localProvider?.disconnect();
+        };
         localProvider = new HocuspocusProvider({
           url: sidecar_url || REALTIME_URL,
           name: docId,
           document: ydoc,
           token,
-          onStatus: ({ status }) => setStatus(status === "connected" ? "connected" : "connecting"),
+          onStatus: ({ status }) =>
+            setStatus((cur) => (cur === "denied" ? cur : status === "connected" ? "connected" : "connecting")),
+          onAuthenticationFailed: denied,
+          onClose: ({ event }) => event.code === 4403 && denied(),
         });
         providerRef.current = localProvider;
         setProvider(localProvider);
@@ -246,6 +254,10 @@ export function DocEditor({ docId, docTitle = "Tài liệu" }: { docId: string; 
     },
     [ydoc, provider],
   );
+
+  useEffect(() => {
+    editor?.setEditable(status !== "denied");
+  }, [editor, status]);
 
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
@@ -470,6 +482,7 @@ export function DocEditor({ docId, docTitle = "Tài liệu" }: { docId: string; 
             )}
             {status === "connecting" && "Đang kết nối…"}
             {status === "error" && <span className="text-amber-500">Offline</span>}
+            {status === "denied" && <span className="text-red-600">Bạn không còn quyền mở tài liệu này. Tải lại trang để thử lại.</span>}
           </div>
         </div>
       </div>

@@ -566,7 +566,9 @@ paths:
               properties:
                 filename: { type: string }
                 content_type: { type: string }
-                size_bytes: { type: integer, minimum: 1, maximum: 104857600 }
+                size_bytes: { type: integer, minimum: 1, maximum: 1073741824 }
+                folder_id: { type: string }
+                drive: { type: boolean, description: "true = a Drive file the workspace can see. Otherwise a private attachment, visible only to people who can see what it is attached to." }
       responses:
         "201":
           description: pending file + upload target

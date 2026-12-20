@@ -303,3 +303,17 @@ func (s *store) search(ctx context.Context, tenantID, userID, query string, isAd
 	}
 	return out, rows.Err()
 }
+
+// activeRole returns the user's role in the tenant, or NotFound when they are not an active member.
+func (s *store) activeRole(ctx context.Context, tenantID, userID string) (string, error) {
+	var role string
+	err := s.db.QueryRow(ctx,
+		`SELECT role FROM memberships WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'`, tenantID, userID).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperr.NotFound
+	}
+	if err != nil {
+		return "", apperr.Internal.WithCause(err)
+	}
+	return role, nil
+}

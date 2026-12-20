@@ -3,12 +3,14 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/coder/websocket"
 
+	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/reqctx"
 )
 
@@ -31,6 +33,8 @@ const (
 	wsWriteWait   = 10 * time.Second
 	wsPingPeriod  = 30 * time.Second
 	wsMaxFrameLen = 1 << 20
+	// How long someone removed or suspended can keep an open socket.
+	wsMemberCheck = 10 * time.Second
 )
 
 // serveWS upgrades the connection and runs the read/write loops until the
@@ -65,6 +69,8 @@ func (s *Service) serveWS(w http.ResponseWriter, r *http.Request, allowedOrigins
 	go func() {
 		ping := time.NewTicker(wsPingPeriod)
 		defer ping.Stop()
+		member := time.NewTicker(wsMemberCheck)
+		defer member.Stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -77,6 +83,12 @@ func (s *Service) serveWS(w http.ResponseWriter, r *http.Request, allowedOrigins
 				err := c.Write(wctx, websocket.MessageText, b)
 				cancel()
 				if err != nil {
+					return
+				}
+			case <-member.C:
+				// Only a clear "not a member" ends the socket; a database hiccup must not.
+				if _, err := s.wsm.MemberRole(ctx, cn.tenantID, cn.userID); errors.Is(err, apperr.NotFound) {
+					_ = c.Close(websocket.StatusPolicyViolation, "no longer a member")
 					return
 				}
 			case <-ping.C:

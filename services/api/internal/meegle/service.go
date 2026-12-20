@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/fileaccess"
+	"github.com/lark-platform/api/shared/ownership"
 	"github.com/lark-platform/api/shared/reqctx"
 	"github.com/lark-platform/api/shared/tenantref"
 )
@@ -23,6 +25,13 @@ func NewService(db *pgxpool.Pool) *Service {
 		db:    db,
 	}
 }
+
+const (
+	projectOwner = `SELECT ARRAY[owner_id] FROM meegle_projects WHERE id = $1 AND tenant_id = $2`
+	// A task may be deleted by whoever reported it or runs the project.
+	taskOwners = `SELECT ARRAY[t.reporter_id, p.owner_id] FROM meegle_tasks t
+		JOIN meegle_projects p ON p.id = t.project_id WHERE t.id = $1 AND t.tenant_id = $2`
+)
 
 func wrap(err error) error {
 	if err == nil {
@@ -79,12 +88,18 @@ func (s *Service) CreateProject(ctx context.Context, in CreateProjectInput) (*Pr
 }
 
 func (s *Service) UpdateProject(ctx context.Context, id string, in UpdateProjectInput) (*Project, error) {
+	if err := ownership.Require(ctx, s.db, projectOwner, id); err != nil {
+		return nil, err
+	}
 	tid := reqctx.TenantID(ctx)
 	p, err := s.store.UpdateProject(ctx, tid, id, in)
 	return p, wrap(err)
 }
 
 func (s *Service) DeleteProject(ctx context.Context, id string) error {
+	if err := ownership.Require(ctx, s.db, projectOwner, id); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	err := s.store.DeleteProject(ctx, tid, id)
 	return wrap(err)
@@ -148,7 +163,7 @@ func (s *Service) UpdateTask(ctx context.Context, id string, in UpdateTaskInput)
 	if err := tenantref.CheckMemberOpt(ctx, s.db, tid, in.AssigneeID); err != nil {
 		return nil, err
 	}
-	if err := tenantref.CheckAll(ctx, s.db, tenantref.Files, tid, in.Attachments); err != nil {
+	if err := fileaccess.Check(ctx, s.db, in.Attachments...); err != nil {
 		return nil, err
 	}
 	task, err := s.store.UpdateTask(ctx, tid, id, in)
@@ -162,6 +177,9 @@ func (s *Service) MoveTask(ctx context.Context, id string, in MoveTaskInput) (*T
 }
 
 func (s *Service) DeleteTask(ctx context.Context, id string) error {
+	if err := ownership.Require(ctx, s.db, taskOwners, id); err != nil {
+		return err
+	}
 	tid := reqctx.TenantID(ctx)
 	err := s.store.DeleteTask(ctx, tid, id)
 	return wrap(err)

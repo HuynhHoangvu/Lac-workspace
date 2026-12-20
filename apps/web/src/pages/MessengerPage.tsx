@@ -737,7 +737,8 @@ function ConversationView({
           const v = text.trim();
           if (!v) return;
           setText("");
-          send.mutate({ content: v });
+          // Not sent: give the text back, unless the user is already writing something else.
+          send.mutate({ content: v }, { onError: () => setText((cur) => cur || v) });
         }}
       >
         <div className="min-w-0 flex-1 text-xs">
