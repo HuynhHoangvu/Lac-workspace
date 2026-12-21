@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lark-platform/api/shared/events"
+	"github.com/lark-platform/api/shared/orgtree"
 	"github.com/lark-platform/api/shared/safehttp"
 )
 
@@ -29,6 +30,20 @@ type Engine struct {
 	store   *store
 	actions Actions
 	http    *http.Client
+	live    func(ctx context.Context, tenantID string, userIDs []string, topic string)
+}
+
+// changed tells the automation's creator and the admins that a run moved, so
+// an open run list refreshes without polling.
+func (e *Engine) changed(ctx context.Context, a Automation) {
+	if e.live == nil {
+		return
+	}
+	to, _ := orgtree.Admins(ctx, e.store.db, a.TenantID)
+	if a.CreatedBy != "" {
+		to = append(to, a.CreatedBy)
+	}
+	e.live(ctx, a.TenantID, to, "automation")
 }
 
 func newEngine(st *store, a Actions) *Engine {
@@ -95,6 +110,8 @@ func (e *Engine) execute(ctx context.Context, a Automation, triggerData map[stri
 		return "", err
 	}
 	e.store.touchLastRun(ctx, a.ID)
+	e.changed(ctx, a)
+	defer e.changed(context.WithoutCancel(ctx), a)
 
 	steps, err := e.store.listSteps(ctx, a.ID)
 	if err != nil {

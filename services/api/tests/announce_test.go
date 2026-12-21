@@ -110,6 +110,8 @@ func TestIntegrationAnnouncements(t *testing.T) {
 
 // Open screens hear about approval and calendar changes without polling.
 func TestIntegrationLiveChanges(t *testing.T) {
+	t.Setenv("LIVEKIT_API_KEY", "k")
+	t.Setenv("LIVEKIT_API_SECRET", "secret-secret-secret-secret-secret")
 	srv, spy, _ := setup(t)
 	alice, bob, ws, _, bobID := seedWorkspace(t, srv, spy)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -152,4 +154,29 @@ func TestIntegrationLiveChanges(t *testing.T) {
 	want(t, alice, 201, "POST", "/calendar/events", map[string]any{"title": "Họp", "start": day, "end": day.Add(time.Hour),
 		"timezone": "Asia/Ho_Chi_Minh", "attendee_ids": []string{bobID}})
 	await(bSock, "calendar")
+
+	// Alice opens the room of a meeting on now: Bob gets "Đang họp" in the bell.
+	now := time.Now()
+	ev := dataMap(want(t, alice, 201, "POST", "/calendar/events", map[string]any{"title": "Họp gấp", "start": now, "end": now.Add(time.Hour),
+		"timezone": "Asia/Ho_Chi_Minh", "attendee_ids": []string{bobID}, "with_meeting": true}))
+	room := ev["meeting_id"].(string)
+	want(t, alice, 200, "POST", "/meetings/"+room+"/token", nil)
+	want(t, alice, 200, "POST", "/meetings/"+room+"/token", nil) // second join: still one note
+	n := 0
+	for _, x := range dataList(want(t, bob, 200, "GET", "/notifications?limit=30", nil)) {
+		if m := x.(map[string]any); m["type"] == "calendar.meeting_started" {
+			n++
+			if m["data"].(map[string]any)["link"] != "/meetings?room="+room {
+				t.Fatalf("link %v", m["data"])
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("meeting started notes = %d, want 1", n)
+	}
+
+	// A manual automation run refreshes the admin's open run list.
+	auto := dataMap(want(t, alice, 201, "POST", "/automations", map[string]any{"name": "Thử", "trigger_type": "webhook"}))
+	want(t, alice, 200, "POST", "/automations/"+auto["id"].(string)+"/trigger", map[string]any{})
+	await(aSock, "automation")
 }

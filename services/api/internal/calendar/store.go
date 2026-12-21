@@ -141,6 +141,23 @@ func (s *store) byID(ctx context.Context, tid, id string) (Event, error) {
 	return e, err
 }
 
+func (s *store) byMeeting(ctx context.Context, tid, meetingID string) ([]Event, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+eventCols+` FROM calendar_events e WHERE e.tenant_id=$1 AND e.meeting_id=$2`, tid, meetingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Event{}
+	for rows.Next() {
+		e, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 func (s *store) attendees(ctx context.Context, eventID string) ([]Attendee, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT a.user_id, u.display_name, u.email::text, a.rsvp, a.is_organizer

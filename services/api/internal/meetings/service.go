@@ -24,7 +24,12 @@ type Service struct {
 	apiKey     string
 	apiSecret  string
 	tokenTTL   time.Duration
+	onJoin     func(ctx context.Context, meetingID string)
 }
+
+// OnJoin registers a hook run each time someone is let into a room (calendar
+// uses it to tell invitees the meeting has started).
+func (s *Service) OnJoin(f func(ctx context.Context, meetingID string)) { s.onJoin = f }
 
 func (s *Service) CreateMeeting(ctx context.Context, title string) (Meeting, error) {
 	tenantID, me := reqctx.TenantID(ctx), reqctx.UserID(ctx)
@@ -58,6 +63,9 @@ func (s *Service) IssueToken(ctx context.Context, meetingID string) (TokenDTO, e
 	tok, err := mintLiveKitJWT(s.apiKey, s.apiSecret, m.RoomName, identity, identity, s.ttl())
 	if err != nil {
 		return TokenDTO{}, apperr.Internal.WithCause(err)
+	}
+	if s.onJoin != nil {
+		s.onJoin(ctx, m.ID)
 	}
 	return TokenDTO{Token: tok, URL: s.liveKitURL, RoomName: m.RoomName, Identity: identity}, nil
 }

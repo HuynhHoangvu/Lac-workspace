@@ -486,6 +486,48 @@ func (s *Service) SendDueReminders(ctx context.Context, now time.Time) {
 	}
 }
 
+// MeetingStarted tells the invitees of an event that is on now (or starts
+// within 30 minutes) that someone has entered its video room. Once per
+// occurrence; people who declined and the one joining are left out.
+func (s *Service) MeetingStarted(ctx context.Context, meetingID string) {
+	if s.notify == nil {
+		return
+	}
+	tid, me, now := reqctx.TenantID(ctx), reqctx.UserID(ctx), time.Now()
+	evs, err := s.store.byMeeting(ctx, tid, meetingID)
+	if err != nil {
+		slog.ErrorContext(ctx, "calendar: meeting events", "meeting", meetingID, "err", err)
+		return
+	}
+	for _, e := range evs {
+		loc, err := time.LoadLocation(e.Timezone)
+		if err != nil {
+			loc = time.UTC
+		}
+		occ := expand(e.StartAt, e.EndAt, loc, e.Recurrence, e.Exdates, now, now.Add(30*time.Minute))
+		if len(occ) == 0 {
+			continue
+		}
+		as, _ := s.store.attendees(ctx, e.ID)
+		var to []string
+		joiner := "Có người"
+		for _, a := range as {
+			switch {
+			case a.UserID == me:
+				joiner = a.DisplayName
+			case a.RSVP != "declined":
+				to = append(to, a.UserID)
+			}
+		}
+		key := fmt.Sprintf("cal_live:%s:%d", e.ID, occ[0].Start.Unix())
+		if err := s.notify.Notify(ctx, tid, to, key, "calendar.meeting_started", "Đang họp: "+e.Title,
+			joiner+" đã vào phòng họp. Bấm để tham gia.", e.ID,
+			map[string]any{"event_id": e.ID, "link": "/meetings?room=" + meetingID, "urgent": true}); err != nil {
+			slog.ErrorContext(ctx, "calendar: meeting started", "event", e.ID, "err", err)
+		}
+	}
+}
+
 func (s *Service) attendeeIDs(ctx context.Context, eventID string) []string {
 	as, _ := s.store.attendees(ctx, eventID)
 	out := make([]string, 0, len(as))

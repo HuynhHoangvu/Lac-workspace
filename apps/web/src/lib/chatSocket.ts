@@ -71,6 +71,9 @@ export function useChatSocket() {
         const topic = (env.data as { topic?: string })?.topic;
         if (topic === "approval" || topic === "attendance" || topic === "calendar") {
           void qc.invalidateQueries({ queryKey: [topic, ws] });
+        } else if (topic === "automation") {
+          void qc.invalidateQueries({ queryKey: ["runs"] });
+          void qc.invalidateQueries({ queryKey: ["automations"] });
         }
         return;
       }

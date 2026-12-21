@@ -79,7 +79,7 @@ export const useRuns = (id: string) =>
     queryKey: ["runs", id],
     queryFn: () => api<Run[]>(`/automations/${id}/runs`),
     enabled: !!id,
-    refetchInterval: 3000,
+    refetchInterval: 60_000, // the socket says when a run moves; this only catches up
   });
 
 export function useTrigger(id: string) {

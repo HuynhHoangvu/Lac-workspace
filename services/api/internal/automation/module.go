@@ -2,6 +2,7 @@
 package automation
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -13,11 +14,14 @@ import (
 type Deps struct {
 	DB      *pgxpool.Pool
 	Actions Actions
+	Live    func(ctx context.Context, tenantID string, userIDs []string, topic string)
 }
 
 func New(d Deps) *Service {
 	st := &store{db: d.DB}
-	return &Service{store: st, engine: newEngine(st, d.Actions)}
+	eng := newEngine(st, d.Actions)
+	eng.live = d.Live
+	return &Service{store: st, engine: eng}
 }
 
 type module struct {

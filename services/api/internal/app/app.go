@@ -128,6 +128,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 		Actions: automationActions{
 			chat: chatSvc, base: baseSvc, docs: docsSvc, members: wsSvc, mail: d.Mail,
 		},
+		Live: chatSvc.Hub().Changed,
 	})
 	bus.Subscribe(automationSvc.EventHandler())
 	go automationSvc.RunSchedules(ctx)
@@ -144,6 +145,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 		Notifier: calendarNotifier{notificationsSvc}, Bus: bus, Live: chatSvc.Hub().Changed,
 	})
 	go calendarSvc.RunReminders(ctx, 30*time.Second)
+	meetingsSvc.OnJoin(calendarSvc.MeetingStarted)
 	attendanceSvc := attendance.New(attendance.Deps{
 		DB: d.DB, Files: filesSvc, Notifier: attendanceNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed,
 	})
