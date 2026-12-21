@@ -3,6 +3,7 @@ package base
 import (
 	"encoding/json"
 	"net/mail"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ func cleanData(raw json.RawMessage, fields []Field) (json.RawMessage, error) {
 		byID[f.ID] = f
 	}
 	bad := map[string]any{}
+	var msgs []string
 	for k, v := range in {
 		f, ok := byID[k]
 		if !ok || v == nil {
@@ -31,12 +33,14 @@ func cleanData(raw json.RawMessage, fields []Field) (json.RawMessage, error) {
 		out, msg := cleanValue(f, v)
 		if msg != "" {
 			bad[k] = f.Name + ": " + msg
+			msgs = append(msgs, f.Name+": "+msg)
 			continue
 		}
 		in[k] = out
 	}
 	if len(bad) > 0 {
-		return nil, apperr.Validation.WithFields(bad)
+		sort.Strings(msgs)
+		return nil, apperr.Validation.WithMessage(strings.Join(msgs, "; ")).WithFields(bad)
 	}
 	return json.Marshal(in)
 }

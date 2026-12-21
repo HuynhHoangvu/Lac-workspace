@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useActiveWorkspace } from "./activeWorkspace";
 import { msgKey, type Message } from "./chat";
+import { invalidateMeegle } from "./meegle";
 
 // Empty VITE_API_BASE_URL = same-origin deploy (single container).
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080") || window.location.origin;
@@ -71,6 +72,8 @@ export function useChatSocket() {
         const topic = (env.data as { topic?: string })?.topic;
         if (topic === "approval" || topic === "attendance" || topic === "calendar") {
           void qc.invalidateQueries({ queryKey: [topic, ws] });
+        } else if (topic === "meegle") {
+          void invalidateMeegle(qc);
         } else if (topic === "automation") {
           void qc.invalidateQueries({ queryKey: ["runs"] });
           void qc.invalidateQueries({ queryKey: ["automations"] });
