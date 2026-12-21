@@ -285,7 +285,7 @@ func (s *store) requests(ctx context.Context, tenantID, applicantID string, stat
 			return nil, err
 		}
 		_ = json.Unmarshal(stepBytes, &r.StepApprovers)
-	_ = json.Unmarshal(modeBytes, &r.StepModes)
+		_ = json.Unmarshal(modeBytes, &r.StepModes)
 		_ = json.Unmarshal(dataBytes, &r.FormData)
 		out = append(out, r)
 	}
@@ -440,4 +440,14 @@ func (s *store) timelineForRequest(ctx context.Context, tenantID, requestID stri
 		out = append(out, item)
 	}
 	return out, rows.Err()
+}
+
+// standIns are today's stand-ins for any of these people.
+func (s *store) standIns(ctx context.Context, tenantID string, userIDs []string) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT delegate_id FROM approval_delegations
+		WHERE tenant_id = $1 AND user_id = ANY($2) AND (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN from_date AND to_date`, tenantID, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }

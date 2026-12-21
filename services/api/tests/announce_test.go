@@ -107,3 +107,49 @@ func TestIntegrationAnnouncements(t *testing.T) {
 	}
 	want(t, alice, 409, "POST", "/notifications/announcements/"+annID+"/remind", nil)
 }
+
+// Open screens hear about approval and calendar changes without polling.
+func TestIntegrationLiveChanges(t *testing.T) {
+	srv, spy, _ := setup(t)
+	alice, bob, ws, _, bobID := seedWorkspace(t, srv, spy)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	dial := func(c *client) *websocket.Conn {
+		sock, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/v1/ws?workspace="+ws,
+			&websocket.DialOptions{HTTPClient: &http.Client{Jar: c.jar}})
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		return sock
+	}
+	await := func(sock *websocket.Conn, topic string) {
+		for {
+			_, frame, err := sock.Read(ctx)
+			if err != nil {
+				t.Fatalf("no %s change: %v", topic, err)
+			}
+			if strings.Contains(string(frame), `"changed"`) && strings.Contains(string(frame), `"`+topic+`"`) {
+				return
+			}
+		}
+	}
+	aSock, bSock := dial(alice), dial(bob)
+	defer func() { _ = aSock.CloseNow(); _ = bSock.CloseNow() }()
+	time.Sleep(300 * time.Millisecond) // let the hub register both connections
+
+	// Bob's request falls to the admin: Alice's list must refresh.
+	var leave string
+	for _, d := range dataList(want(t, bob, 200, "GET", "/approval/definitions", nil)) {
+		if d.(map[string]any)["kind"] == "leave" {
+			leave = d.(map[string]any)["id"].(string)
+		}
+	}
+	want(t, bob, 201, "POST", "/approval/requests", map[string]any{"definition_id": leave, "title": "Nghỉ",
+		"form_data": map[string]any{"leave_type": "Nghỉ phép năm", "start_date": "2027-03-01", "end_date": "2027-03-01", "reason": "x"}})
+	await(aSock, "approval")
+
+	day := time.Now().AddDate(0, 0, 2)
+	want(t, alice, 201, "POST", "/calendar/events", map[string]any{"title": "Họp", "start": day, "end": day.Add(time.Hour),
+		"timezone": "Asia/Ho_Chi_Minh", "attendee_ids": []string{bobID}})
+	await(bSock, "calendar")
+}

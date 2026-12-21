@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -13,10 +14,14 @@ import (
 type Deps struct {
 	DB       *pgxpool.Pool
 	Notifier Notifier
+	// Live, when set, tells these people's open screens that something changed.
+	Live func(ctx context.Context, tenantID string, userIDs []string, topic string)
 }
 
 func New(d Deps) *Service {
-	return NewService(d.DB, d.Notifier)
+	s := NewService(d.DB, d.Notifier)
+	s.live = d.Live
+	return s
 }
 
 type module struct {

@@ -141,12 +141,14 @@ func New(ctx context.Context, d Deps) http.Handler {
 	bus.Subscribe(notificationsSvc.EventHandler())
 	calendarSvc := calendar.New(calendar.Deps{
 		DB: d.DB, Members: wsSvc, Meetings: calendarMeetings{meetingsSvc},
-		Notifier: calendarNotifier{notificationsSvc}, Bus: bus,
+		Notifier: calendarNotifier{notificationsSvc}, Bus: bus, Live: chatSvc.Hub().Changed,
 	})
 	go calendarSvc.RunReminders(ctx, 30*time.Second)
-	attendanceSvc := attendance.New(attendance.Deps{DB: d.DB, Files: filesSvc, Notifier: attendanceNotifier{notificationsSvc}})
+	attendanceSvc := attendance.New(attendance.Deps{
+		DB: d.DB, Files: filesSvc, Notifier: attendanceNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed,
+	})
 	go attendanceSvc.RunReminders(ctx, 5*time.Minute)
-	approvalSvc := approval.New(approval.Deps{DB: d.DB, Notifier: approvalNotifier{notificationsSvc}})
+	approvalSvc := approval.New(approval.Deps{DB: d.DB, Notifier: approvalNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed})
 	formsSvc := forms.New(forms.Deps{DB: d.DB, Notifier: formsNotifier{notificationsSvc}})
 	minutesSvc := minutes.New(minutes.Deps{DB: d.DB})
 	okrSvc := okr.New(okr.Deps{DB: d.DB})

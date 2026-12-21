@@ -38,6 +38,7 @@ type Service struct {
 	store  *store
 	files  Files
 	notify Notifier
+	live   func(ctx context.Context, tenantID string, userIDs []string, topic string)
 	loc    *time.Location
 }
 
@@ -222,19 +223,12 @@ func (s *Service) Clock(ctx context.Context, in ClockInput) (Record, error) {
 	if err != nil {
 		return Record{}, wrap(err)
 	}
-	if rec.Status == "pending" && s.notify != nil {
-		mgrs, err := orgtree.ManagersOf(ctx, s.pool, tid, uid)
-		if hr, e := orgtree.HRUsers(ctx, s.pool, tid); e == nil {
-			mgrs = append(mgrs, hr...)
-		}
-		if err != nil || len(mgrs) == 0 {
-			mgrs, err = s.store.managers(ctx, tid)
-		}
-		if err == nil {
-			_ = s.notify.Notify(ctx, tid, mgrs, "att-pending:"+rec.ID, "attendance.pending",
-				"Chấm công ngoài khu vực", rec.Reason, rec.ID, map[string]any{"record_id": rec.ID, "user_id": uid})
-		}
+	mgrs, err := s.reviewers(ctx, tid, uid)
+	if rec.Status == "pending" && s.notify != nil && err == nil {
+		_ = s.notify.Notify(ctx, tid, mgrs, "att-pending:"+rec.ID, "attendance.pending",
+			"Chấm công ngoài khu vực", rec.Reason, rec.ID, map[string]any{"record_id": rec.ID, "user_id": uid})
 	}
+	s.changed(ctx, tid, uid, mgrs)
 	return s.store.byID(ctx, tid, rec.ID)
 }
 
@@ -391,6 +385,8 @@ func (s *Service) Review(ctx context.Context, recordID, decision, note string) (
 		}
 		_ = s.notify.Notify(ctx, tid, []string{rec.UserID}, "att-review:"+recordID, "attendance."+status, title, note, recordID, nil)
 	}
+	mgrs, _ := s.reviewers(ctx, tid, rec.UserID)
+	s.changed(ctx, tid, rec.UserID, mgrs)
 	return s.store.byID(ctx, tid, recordID)
 }
 
@@ -426,5 +422,25 @@ func (s *Service) remindOnce(ctx context.Context, now time.Time) {
 		key := fmt.Sprintf("att-out:%s:%s", o.UserID, date)
 		_ = s.notify.Notify(ctx, o.TenantID, []string{o.UserID}, key, "attendance.reminder",
 			"Nhắc chấm công ra", "Cảm ơn bạn đã làm việc chăm chỉ. Đừng quên chấm công ra.", "", nil)
+	}
+}
+
+// reviewers are who checks this person's attendance: their heads and HR, or the admins when
+// there are none.
+func (s *Service) reviewers(ctx context.Context, tid, userID string) ([]string, error) {
+	mgrs, err := orgtree.ManagersOf(ctx, s.pool, tid, userID)
+	if hr, e := orgtree.HRUsers(ctx, s.pool, tid); e == nil {
+		mgrs = append(mgrs, hr...)
+	}
+	if err != nil || len(mgrs) == 0 {
+		mgrs, err = s.store.managers(ctx, tid)
+	}
+	return mgrs, err
+}
+
+// changed refreshes the open attendance screens of the person and of those who review them.
+func (s *Service) changed(ctx context.Context, tid, userID string, reviewers []string) {
+	if s.live != nil {
+		s.live(ctx, tid, append([]string{userID}, reviewers...), "attendance")
 	}
 }

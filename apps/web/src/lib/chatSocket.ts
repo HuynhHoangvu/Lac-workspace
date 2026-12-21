@@ -15,7 +15,8 @@ type Envelope = {
     | "typing"
     | "read"
     | "members.changed"
-    | "notification.new";
+    | "notification.new"
+    | "changed";
   conversation_id: string;
   data: unknown;
 };
@@ -65,6 +66,14 @@ export function useChatSocket() {
     };
 
     const apply = (env: Envelope) => {
+      if (env.type === "changed") {
+        // Another module changed something this person sees: reload that part (the API checks access).
+        const topic = (env.data as { topic?: string })?.topic;
+        if (topic === "approval" || topic === "attendance" || topic === "calendar") {
+          void qc.invalidateQueries({ queryKey: [topic, ws] });
+        }
+        return;
+      }
       if (env.type === "notification.new") {
         void qc.invalidateQueries({ queryKey: ["notifications"] });
         void qc.invalidateQueries({ queryKey: ["announcements"] });

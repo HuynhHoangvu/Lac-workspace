@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"sync"
 
 	"github.com/redis/go-redis/v9"
@@ -215,4 +216,12 @@ func (h *Hub) detach(convID string, userIDs []string) {
 // NotifyUsers tells these people's open apps that the bell has something new.
 func (h *Hub) NotifyUsers(ctx context.Context, tenantID string, userIDs []string) {
 	h.Publish(ctx, Envelope{Type: "notification.new", TenantID: tenantID, ToUsers: userIDs})
+}
+
+// Changed tells these people's open screens that something under topic (approval, attendance,
+// calendar) changed; the app reloads that part through the API, which still checks access.
+func (h *Hub) Changed(ctx context.Context, tenantID string, userIDs []string, topic string) {
+	ids := slices.Clone(userIDs)
+	slices.Sort(ids)
+	h.Publish(ctx, Envelope{Type: "changed", TenantID: tenantID, ToUsers: slices.Compact(ids), Data: map[string]string{"topic": topic}})
 }

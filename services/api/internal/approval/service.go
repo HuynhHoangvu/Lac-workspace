@@ -24,6 +24,7 @@ type Notifier interface {
 type Service struct {
 	store  *store
 	notify Notifier
+	live   func(ctx context.Context, tenantID string, userIDs []string, topic string)
 }
 
 func NewService(db *pgxpool.Pool, notify Notifier) *Service {
@@ -386,6 +387,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Req
 	if len(steps) > 0 {
 		s.notifyStep(ctx, req, 1)
 	}
+	s.changed(ctx, req)
 	return s.loadRequest(ctx, req.ID)
 }
 
@@ -485,6 +487,7 @@ func (s *Service) Action(ctx context.Context, requestID string, in ActionInput) 
 		ID: id.New(), TenantID: tid, RequestID: requestID, ActorID: uid, Action: in.Action,
 		Comment: strings.TrimSpace(in.Comment), CreatedAt: time.Now(),
 	})
+	s.changed(ctx, r)
 	return s.loadRequest(ctx, requestID)
 }
 
@@ -549,4 +552,23 @@ func (s *Service) CreateDelegation(ctx context.Context, in DelegationInput) (Del
 
 func (s *Service) DeleteDelegation(ctx context.Context, delegationID string) error {
 	return wrap(s.store.deleteDelegation(ctx, reqctx.TenantID(ctx), reqctx.UserID(ctx), delegationID))
+}
+
+// changed refreshes the open screens of everyone with a stake in the request: the sender, every
+// approver, whoever stands in for them today, and the admins (the "Tất cả" tab).
+func (s *Service) changed(ctx context.Context, r Request) {
+	if s.live == nil {
+		return
+	}
+	people := []string{r.ApplicantID}
+	for _, step := range r.StepApprovers {
+		people = append(people, step...)
+	}
+	if subs, err := s.store.standIns(ctx, r.TenantID, people); err == nil {
+		people = append(people, subs...)
+	}
+	if admins, err := orgtree.Admins(ctx, s.store.db, r.TenantID); err == nil {
+		people = append(people, admins...)
+	}
+	s.live(ctx, r.TenantID, people, "approval")
 }

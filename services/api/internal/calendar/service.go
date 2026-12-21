@@ -38,6 +38,7 @@ type Service struct {
 	meetings MeetingCreator
 	notify   Notifier
 	bus      *events.Bus
+	live     func(ctx context.Context, tenantID string, userIDs []string, topic string)
 }
 
 const (
@@ -193,6 +194,7 @@ func (s *Service) Create(ctx context.Context, in Input) (Event, error) {
 	}
 	s.notifyInvited(ctx, e, in.AttendeeIDs)
 	s.publish(ctx, "calendar.event.created", e)
+	s.changed(ctx, e.TenantID, s.attendeeIDs(ctx, e.ID))
 	return s.store.byID(ctx, e.TenantID, e.ID)
 }
 
@@ -274,12 +276,14 @@ func (s *Service) Update(ctx context.Context, eventID string, in Input) (Event, 
 	case !in.WithMeeting:
 		e.MeetingID = nil
 	}
+	before := s.attendeeIDs(ctx, e.ID) // people taken off the event must see it go
 	added, err := s.store.update(ctx, e, in.AttendeeIDs)
 	if err != nil {
 		return Event{}, apperr.Internal.WithCause(err)
 	}
 	s.notifyInvited(ctx, e, added)
 	s.publish(ctx, "calendar.event.updated", e)
+	s.changed(ctx, e.TenantID, append(before, s.attendeeIDs(ctx, e.ID)...))
 	return s.store.byID(ctx, e.TenantID, e.ID)
 }
 
@@ -321,6 +325,11 @@ func (s *Service) Delete(ctx context.Context, eventID string, occurrence *time.T
 		}
 		s.publish(ctx, "calendar.event.deleted", e)
 	}
+	everyone := []string{}
+	for _, a := range as {
+		everyone = append(everyone, a.UserID)
+	}
+	s.changed(ctx, e.TenantID, everyone)
 	if s.notify != nil && len(others) > 0 {
 		if err := s.notify.Notify(ctx, e.TenantID, others, key, "calendar.cancelled",
 			"Đã huỷ: "+e.Title, when, e.ID, map[string]any{"event_id": e.ID}); err != nil {
@@ -346,7 +355,11 @@ func (s *Service) RSVP(ctx context.Context, eventID, status string) error {
 	if org {
 		return apperr.BadRequest.WithFields(map[string]any{"status": "the organizer always attends"})
 	}
-	return s.store.setRSVP(ctx, eventID, reqctx.UserID(ctx), status)
+	if err := s.store.setRSVP(ctx, eventID, reqctx.UserID(ctx), status); err != nil {
+		return err
+	}
+	s.changed(ctx, reqctx.TenantID(ctx), s.attendeeIDs(ctx, eventID))
+	return nil
 }
 
 // OccurrenceView is one occurrence as seen by a particular user.
@@ -470,5 +483,21 @@ func (s *Service) SendDueReminders(ctx context.Context, now time.Time) {
 				}
 			}
 		}
+	}
+}
+
+func (s *Service) attendeeIDs(ctx context.Context, eventID string) []string {
+	as, _ := s.store.attendees(ctx, eventID)
+	out := make([]string, 0, len(as))
+	for _, a := range as {
+		out = append(out, a.UserID)
+	}
+	return out
+}
+
+// changed refreshes the open calendars of the organizer and the attendees.
+func (s *Service) changed(ctx context.Context, tenantID string, people []string) {
+	if s.live != nil && len(people) > 0 {
+		s.live(ctx, tenantID, people, "calendar")
 	}
 }

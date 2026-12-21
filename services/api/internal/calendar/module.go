@@ -4,6 +4,7 @@
 package calendar
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -20,10 +21,12 @@ type Deps struct {
 	Meetings MeetingCreator // optional
 	Notifier Notifier       // optional
 	Bus      *events.Bus    // optional
+	// Live, when set, tells these people's open screens that something changed.
+	Live func(ctx context.Context, tenantID string, userIDs []string, topic string)
 }
 
 func New(d Deps) *Service {
-	return &Service{store: &store{db: d.DB}, members: d.Members, meetings: d.Meetings, notify: d.Notifier, bus: d.Bus}
+	return &Service{store: &store{db: d.DB}, members: d.Members, meetings: d.Meetings, notify: d.Notifier, bus: d.Bus, live: d.Live}
 }
 
 type module struct {
