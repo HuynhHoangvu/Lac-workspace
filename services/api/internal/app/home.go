@@ -116,7 +116,7 @@ func (m *homeModule) get(w http.ResponseWriter, r *http.Request) {
 			out["attendance_review"] = b
 		}
 		if sum, err := m.attend.AdminSummary(ctx, now.Format("2006-01")); ok("attendance.summary", err) {
-			s := map[string]int{"people": len(sum)}
+			s := map[string]int{"people": len(sum), "outside_zone": 0, "pending": 0, "rejected": 0}
 			for _, e := range sum {
 				s["outside_zone"] += e.OutsideZone
 				s["pending"] += e.Pending
