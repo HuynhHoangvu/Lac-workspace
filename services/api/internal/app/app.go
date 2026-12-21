@@ -121,12 +121,11 @@ func New(ctx context.Context, d Deps) http.Handler {
 	bus.Subscribe(platformSvc.EventHandler())
 	go platformSvc.RunDispatcher(ctx)
 
+	actions := automationActions{chat: chatSvc, base: baseSvc, docs: docsSvc, members: wsSvc, mail: d.Mail}
 	automationSvc := automation.New(automation.Deps{
-		DB: d.DB,
-		Actions: automationActions{
-			chat: chatSvc, base: baseSvc, docs: docsSvc, members: wsSvc, mail: d.Mail,
-		},
-		Live: chatSvc.Hub().Changed,
+		DB:      d.DB,
+		Actions: actions,
+		Live:    chatSvc.Hub().Changed,
 	})
 	bus.Subscribe(automationSvc.EventHandler())
 	go automationSvc.RunSchedules(ctx)
@@ -146,14 +145,16 @@ func New(ctx context.Context, d Deps) http.Handler {
 	meetingsSvc.OnJoin(calendarSvc.MeetingStarted)
 	attendanceSvc := attendance.New(attendance.Deps{
 		DB: d.DB, Files: filesSvc, Notifier: attendanceNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed,
+		WebBaseURL: cfg.WebBaseURL,
 	})
 	go attendanceSvc.RunReminders(ctx, 5*time.Minute)
-	approvalSvc := approval.New(approval.Deps{DB: d.DB, Notifier: approvalNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed})
-	formsSvc := forms.New(forms.Deps{DB: d.DB, Notifier: formsNotifier{notificationsSvc}})
+	approvalSvc := approval.New(approval.Deps{DB: d.DB, Notifier: approvalNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed, Bus: bus})
+	formsSvc := forms.New(forms.Deps{DB: d.DB, Notifier: formsNotifier{notificationsSvc}, Tables: formsTables{actions}, Bus: bus})
 	minutesSvc := minutes.New(minutes.Deps{DB: d.DB})
-	okrSvc := okr.New(okr.Deps{DB: d.DB})
+	okrSvc := okr.New(okr.Deps{DB: d.DB, Notifier: okrNotifier{notificationsSvc}})
+	go okrSvc.RunReminders(ctx, time.Hour)
 	slidesSvc := slides.New(slides.Deps{DB: d.DB})
-	meegleSvc := meegle.New(meegle.Deps{DB: d.DB})
+	meegleSvc := meegle.New(meegle.Deps{DB: d.DB, Notifier: meegleNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed})
 	roomsSvc := rooms.New(rooms.Deps{DB: d.DB})
 	archivesSvc := archives.New(archives.Deps{DB: d.DB})
 	copilotSvc := copilot.New(copilot.Deps{Docs: docsSvc, Limiter: limiter, Audit: auditor, LLM: d.LLM})
@@ -223,6 +224,8 @@ func New(ctx context.Context, d Deps) http.Handler {
 		billing.NewModule(billingSvc, authMW.RequireAuth,
 			tenant("", admin.AuditRoutes(auditor, "billing", admin.BillingAuditActions))),
 		admin.NewModule(adminSvc, checker, authMW.RequireAuth, tenant("")),
+		&homeModule{db: d.DB, admin: adminSvc, approval: approvalSvc, attend: attendanceSvc, calendar: calendarSvc,
+			meegle: meegleSvc, notices: notificationsSvc, require: authMW.RequireAuth, tenant: tenant(""), vn: homeLoc()},
 	}
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Use(httpx.Idempotency(d.Redis))

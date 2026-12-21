@@ -2,6 +2,7 @@ package meegle
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
@@ -16,6 +17,12 @@ func (h *handler) routes(r chi.Router) {
 	r.Get("/projects/{id}", h.getProject)
 	r.Patch("/projects/{id}", h.updateProject)
 	r.Delete("/projects/{id}", h.deleteProject)
+
+	r.Get("/projects/{id}/members", h.listMembers)
+	r.Post("/projects/{id}/members", h.addMember)
+	r.Delete("/projects/{id}/members/{userId}", h.removeMember)
+
+	r.Get("/my-tasks", h.myTasks)
 
 	r.Get("/projects/{id}/sprints", h.listSprints)
 	r.Post("/projects/{id}/sprints", h.createSprint)
@@ -117,12 +124,11 @@ func (h *handler) createSprint(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) listTasks(w http.ResponseWriter, r *http.Request) {
 	projectID := chi.URLParam(r, "id")
-	sprintID := r.URL.Query().Get("sprint_id")
-	status := r.URL.Query().Get("status")
-	priority := r.URL.Query().Get("priority")
-	search := r.URL.Query().Get("q")
-
-	tasks, err := h.svc.Tasks(r.Context(), projectID, sprintID, status, priority, search)
+	q := r.URL.Query()
+	tasks, err := h.svc.Tasks(r.Context(), projectID, TaskFilter{
+		SprintID: q.Get("sprint_id"), Status: q.Get("status"), Priority: q.Get("priority"),
+		Search: q.Get("q"), ParentID: q.Get("parent_id"),
+	})
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -217,4 +223,47 @@ func (h *handler) createComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.Created(w, c)
+}
+
+func (h *handler) myTasks(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	tasks, err := h.svc.MyTasks(r.Context(), limit, offset)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, tasks)
+}
+
+func (h *handler) listMembers(w http.ResponseWriter, r *http.Request) {
+	m, err := h.svc.Members(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, m)
+}
+
+func (h *handler) addMember(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		UserID string `json:"user_id" validate:"required"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if err := h.svc.AddMember(r.Context(), chi.URLParam(r, "id"), in.UserID); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
+}
+
+func (h *handler) removeMember(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.RemoveMember(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "userId")); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
 }

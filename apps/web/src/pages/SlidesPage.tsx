@@ -11,6 +11,7 @@ import {
   useSlideDeck,
   useSlideDecks,
   useUpdateSlide,
+  useSlideEditing,
   useUpdateSlideDeck,
 } from "../lib/slides";
 import { uploadFile } from "../lib/files";
@@ -288,6 +289,8 @@ function SlideStudio({
 
   const slides = deck?.slides ?? [];
   const currentSlide = slides[activeSlideIndex] ?? slides[0];
+  const editing = useSlideEditing(currentSlide?.id);
+  const lockedBy = editing && !editing.mine && editing.editing_by ? editing.editing_name || "Người khác" : "";
 
   // In-place slide content updater
   const handleContentChange = (key: string, value: unknown) => {
@@ -552,6 +555,12 @@ function SlideStudio({
 
         {/* Center Canvas & Control Bar */}
         <div className="flex flex-1 flex-col overflow-hidden bg-gray-100">
+          <fieldset disabled={!!lockedBy} className="contents">
+          {lockedBy && (
+            <p role="status" className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 md:px-6">
+              {lockedBy} đang sửa slide này. Bạn vẫn xem được, sửa được khi họ chuyển sang slide khác.
+            </p>
+          )}
           {/* Slide Formatting Toolbar */}
           <div className="no-scrollbar flex items-center gap-3 overflow-x-auto border-b border-gray-200 bg-white px-3 py-2 md:flex-wrap md:justify-between md:px-6 md:py-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -867,6 +876,7 @@ function SlideStudio({
               </motion.div>
             )}
           </AnimatePresence>
+          </fieldset>
         </div>
       </div>
     </div>

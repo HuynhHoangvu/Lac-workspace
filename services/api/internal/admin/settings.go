@@ -226,3 +226,9 @@ func (s *Service) MembersCanInvite(ctx context.Context) bool {
 	st, err := s.settings(ctx, reqctx.TenantID(ctx))
 	return err == nil && st.Security.MembersCanInvite
 }
+
+// ProductOn reports whether the workspace admin left this product enabled.
+func (s *Service) ProductOn(ctx context.Context, tenantID, product string) bool {
+	st, err := s.settings(ctx, tenantID)
+	return err != nil || st.Products.Enabled(product)
+}

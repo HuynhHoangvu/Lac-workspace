@@ -4,6 +4,8 @@ import { motion, MotionConfig } from "framer-motion";
 import { useFeatures, type ProductKey } from "../lib/admin";
 import { useAuth } from "../lib/auth";
 import { useToday } from "../lib/attendance";
+import { useHome } from "../lib/home";
+import { RoleHome } from "../components/home/RoleHome";
 import {
   IconBase,
   IconCalendar,
@@ -62,6 +64,8 @@ export function WorkplacePage() {
   const { me } = useAuth();
   const { data: features } = useFeatures();
   const { data: today } = useToday();
+  const { data: home } = useHome();
+  const roleLine = [home?.role.admin && "Quản trị", home?.role.hr && "Nhân sự", home?.role.head && "Trưởng phòng"].filter(Boolean).join(" · ") || "Nhân viên";
   const [q, setQ] = useState("");
 
   const lastRecord = today?.records?.length ? today.records[today.records.length - 1] : null;
@@ -85,7 +89,7 @@ export function WorkplacePage() {
           <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45 }} className="mt-2 break-words text-2xl font-light tracking-tight sm:text-3xl">
             Xin chào{me ? `, ${me.display_name}` : ""}
           </motion.h1>
-          <p className="mt-1 text-sm text-white/60">Kết nối để cùng tiến xa.</p>
+          <p className="mt-1 text-sm text-white/60">{roleLine}</p>
 
           {features?.products.attendance !== false && (
             <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -112,8 +116,12 @@ export function WorkplacePage() {
           )}
         </div>
 
-        <div className="mx-auto -mt-7 max-w-5xl px-4 pb-8 md:px-6 md:pb-16">
-          <label className="flex min-h-[44px] items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm shadow-[0_8px_30px_rgba(0,0,0,0.08)] md:py-2.5">
+        <div className="mx-auto max-w-5xl px-4 pb-8 pt-6 md:px-6 md:pb-16">
+          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Hôm nay của bạn</h2>
+          <RoleHome />
+
+          <h2 className="mb-3 mt-10 text-xs font-semibold uppercase tracking-wider text-slate-400">Tất cả ứng dụng</h2>
+          <label className="flex min-h-[44px] items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm md:py-2.5">
             <IconSearch className="h-4 w-4 shrink-0 text-slate-400" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm ứng dụng" className="input-mobile-safe w-full bg-transparent outline-none" />
           </label>

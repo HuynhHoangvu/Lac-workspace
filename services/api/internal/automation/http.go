@@ -175,12 +175,30 @@ func (h *handler) trigger(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]string{"run_id": runID})
 }
 
+func (h *handler) dryRun(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Data  map[string]any `json:"data"`
+		Steps []StepInput    `json:"steps"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	res, err := h.svc.DryRun(r.Context(), chi.URLParam(r, "id"), in.Data, in.Steps)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, res)
+}
+
 func (h *handler) routes(r chi.Router) {
 	r.Route("/automations", func(g chi.Router) {
 		g.Get("/", h.list)
 		g.Get("/{id}", h.get)
 		g.Get("/{id}/runs", h.runs)
 		g.Post("/{id}/trigger", h.trigger)
+		g.Post("/{id}/dry-run", h.dryRun)
 
 		g.Group(func(ad chi.Router) {
 			ad.Use(adminOnly)

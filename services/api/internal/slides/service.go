@@ -105,6 +105,9 @@ func (s *Service) CreateSlide(ctx context.Context, deckID string, in CreateSlide
 
 func (s *Service) UpdateSlide(ctx context.Context, slideID string, in UpdateSlideInput) (*Slide, error) {
 	tid := reqctx.TenantID(ctx)
+	if err := s.checkNotLocked(ctx, slideID); err != nil {
+		return nil, err
+	}
 	if err := fileaccess.Check(ctx, s.db, in.Attachments...); err != nil {
 		return nil, err
 	}
@@ -114,6 +117,9 @@ func (s *Service) UpdateSlide(ctx context.Context, slideID string, in UpdateSlid
 
 func (s *Service) DeleteSlide(ctx context.Context, slideID string) error {
 	tid := reqctx.TenantID(ctx)
+	if err := s.checkNotLocked(ctx, slideID); err != nil {
+		return err
+	}
 	err := s.store.DeleteSlide(ctx, tid, slideID)
 	return wrap(err)
 }

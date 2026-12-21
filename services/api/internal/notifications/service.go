@@ -112,6 +112,8 @@ func linkFor(n Note) string {
 		return "/attendance?tab=review"
 	case n.ResourceType == "attendance_record":
 		return "/attendance"
+	case n.ResourceType == "meegle_task" && n.ResourceID != "":
+		return "/meegle?task=" + n.ResourceID
 	case n.ResourceType == "form_response":
 		return "/forms"
 	}

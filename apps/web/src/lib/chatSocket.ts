@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useActiveWorkspace } from "./activeWorkspace";
 import { msgKey, type Message } from "./chat";
+import { invalidateMeegle } from "./meegle";
 
 // Empty VITE_API_BASE_URL = same-origin deploy (single container).
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080") || window.location.origin;
@@ -69,8 +70,11 @@ export function useChatSocket() {
       if (env.type === "changed") {
         // Another module changed something this person sees: reload that part (the API checks access).
         const topic = (env.data as { topic?: string })?.topic;
+        void qc.invalidateQueries({ queryKey: ["home", ws] });
         if (topic === "approval" || topic === "attendance" || topic === "calendar") {
           void qc.invalidateQueries({ queryKey: [topic, ws] });
+        } else if (topic === "meegle") {
+          void invalidateMeegle(qc);
         } else if (topic === "automation") {
           void qc.invalidateQueries({ queryKey: ["runs"] });
           void qc.invalidateQueries({ queryKey: ["automations"] });
@@ -80,6 +84,7 @@ export function useChatSocket() {
       if (env.type === "notification.new") {
         void qc.invalidateQueries({ queryKey: ["notifications"] });
         void qc.invalidateQueries({ queryKey: ["announcements"] });
+        void qc.invalidateQueries({ queryKey: ["home", ws] });
         return;
       }
       const key = msgKey(env.conversation_id);

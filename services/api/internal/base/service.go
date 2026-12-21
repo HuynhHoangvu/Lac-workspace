@@ -184,6 +184,10 @@ func (s *Service) CreateRecord(ctx context.Context, tableID string, data json.Ra
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
 	}
+	data, err := s.clean(ctx, tableID, data)
+	if err != nil {
+		return Record{}, err
+	}
 	rec, err := s.store.createRecord(ctx, reqctx.TenantID(ctx), tableID, data, reqctx.UserID(ctx))
 	if err == nil {
 		s.emit(ctx, "record.created", tableID, rec.ID)
@@ -198,6 +202,13 @@ func (s *Service) UpdateRecord(ctx context.Context, recordID string, data json.R
 	if len(data) == 0 {
 		return Record{}, apperr.Validation.WithFields(map[string]any{"data": "empty"})
 	}
+	tableID, err := s.store.recordTable(ctx, reqctx.TenantID(ctx), recordID)
+	if err != nil {
+		return Record{}, err
+	}
+	if data, err = s.clean(ctx, tableID, data); err != nil {
+		return Record{}, err
+	}
 	rec, err := s.store.updateRecord(ctx, reqctx.TenantID(ctx), recordID, data)
 	if err == nil {
 		s.emit(ctx, "record.updated", rec.TableID, rec.ID)
@@ -210,6 +221,15 @@ func (s *Service) DeleteRecord(ctx context.Context, recordID string) error {
 		return err
 	}
 	return s.store.deleteRecord(ctx, reqctx.TenantID(ctx), recordID)
+}
+
+// clean validates record data against the table's fields.
+func (s *Service) clean(ctx context.Context, tableID string, data json.RawMessage) (json.RawMessage, error) {
+	fields, err := s.store.listFields(ctx, reqctx.TenantID(ctx), tableID)
+	if err != nil {
+		return nil, err
+	}
+	return cleanData(data, fields)
 }
 
 // QueryRecords returns the records for a view with its filter + sort applied.

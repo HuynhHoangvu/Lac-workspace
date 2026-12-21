@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -65,7 +66,8 @@ func (s *store) seedDefaultsIfEmpty(ctx context.Context, tenantID, userID, userN
 	return nil
 }
 
-func (s *store) Projects(ctx context.Context, tenantID, search string) ([]Project, error) {
+// Projects lists the projects userID owns or belongs to; all lists every project (admins).
+func (s *store) Projects(ctx context.Context, tenantID, userID string, all bool, search string) ([]Project, error) {
 	query := `
 		SELECT p.id, p.tenant_id, p.name, p.key, p.description, p.icon, p.color, p.status,
 		       p.owner_id, p.owner_name, p.start_date::text, p.target_date::text, p.created_at, p.updated_at,
@@ -73,11 +75,12 @@ func (s *store) Projects(ctx context.Context, tenantID, search string) ([]Projec
 		       COALESCE((SELECT COUNT(*) FROM meegle_tasks t WHERE t.project_id = p.id AND t.tenant_id = p.tenant_id AND t.status = 'done'), 0) AS done_count
 		FROM meegle_projects p
 		WHERE p.tenant_id = $1
+		  AND ($2 OR p.owner_id = $3 OR EXISTS (SELECT 1 FROM meegle_project_members m WHERE m.project_id = p.id AND m.user_id = $3))
 	`
-	args := []any{tenantID}
+	args := []any{tenantID, all, userID}
 	if search != "" {
 		args = append(args, "%"+search+"%")
-		query += ` AND (p.name ILIKE $2 OR p.key ILIKE $2 OR p.description ILIKE $2)`
+		query += ` AND (p.name ILIKE $4 OR p.key ILIKE $4 OR p.description ILIKE $4)`
 	}
 	query += ` ORDER BY p.updated_at DESC`
 
@@ -250,86 +253,26 @@ func (s *store) CreateSprint(ctx context.Context, tenantID, projectID string, in
 	return &sp, nil
 }
 
-func (s *store) Tasks(ctx context.Context, tenantID, projectID, sprintID, status, priority, search string) ([]Task, error) {
-	query := `
-		SELECT id, tenant_id, project_id, sprint_id, title, description, status, priority,
-		       assignee_id, assignee_name, assignee_avatar, reporter_id, reporter_name,
-		       due_date::text, estimate_hours, logged_hours, position, attachments, tags, created_at, updated_at
-		FROM meegle_tasks
-		WHERE tenant_id = $1 AND project_id = $2
-	`
-	args := []any{tenantID, projectID}
+// taskCols lists a task row (alias t) plus its sub-task progress, in scanTask order.
+const taskCols = `t.id, t.tenant_id, t.project_id, t.sprint_id, t.parent_task_id, t.title, t.description, t.status, t.priority,
+		       t.assignee_id, t.assignee_name, t.assignee_avatar, t.reporter_id, t.reporter_name,
+		       t.due_date::text, t.estimate_hours, t.logged_hours, t.position, t.attachments, t.tags, t.created_at, t.updated_at,
+		       (SELECT count(*) FROM meegle_tasks c WHERE c.parent_task_id = t.id),
+		       (SELECT count(*) FROM meegle_tasks c WHERE c.parent_task_id = t.id AND c.status = 'done')`
 
-	if sprintID != "" {
-		args = append(args, sprintID)
-		query += ` AND sprint_id = $` + itoa(len(args))
-	}
-	if status != "" {
-		args = append(args, status)
-		query += ` AND status = $` + itoa(len(args))
-	}
-	if priority != "" {
-		args = append(args, priority)
-		query += ` AND priority = $` + itoa(len(args))
-	}
-	if search != "" {
-		args = append(args, "%"+search+"%")
-		query += ` AND (title ILIKE $` + itoa(len(args)) + ` OR description ILIKE $` + itoa(len(args)) + `)`
-	}
-
-	query += ` ORDER BY position ASC, created_at DESC`
-
-	rows, err := s.db.Query(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var list []Task
-	for rows.Next() {
-		var t Task
-		var attBytes, tagBytes []byte
-		if err := rows.Scan(
-			&t.ID, &t.TenantID, &t.ProjectID, &t.SprintID, &t.Title, &t.Description, &t.Status, &t.Priority,
-			&t.AssigneeID, &t.AssigneeName, &t.AssigneeAvatar, &t.ReporterID, &t.ReporterName,
-			&t.DueDate, &t.EstimateHours, &t.LoggedHours, &t.Position, &attBytes, &tagBytes, &t.CreatedAt, &t.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		_ = json.Unmarshal(attBytes, &t.Attachments)
-		if t.Attachments == nil {
-			t.Attachments = []string{}
-		}
-		_ = json.Unmarshal(tagBytes, &t.Tags)
-		if t.Tags == nil {
-			t.Tags = []string{}
-		}
-		list = append(list, t)
-	}
-	if list == nil {
-		list = []Task{}
-	}
-	return list, nil
-}
-
-func (s *store) TaskByID(ctx context.Context, tenantID, id string) (*Task, error) {
+func scanTask(row pgx.Row, withProject bool) (*Task, error) {
 	var t Task
 	var attBytes, tagBytes []byte
-	err := s.db.QueryRow(ctx, `
-		SELECT id, tenant_id, project_id, sprint_id, title, description, status, priority,
-		       assignee_id, assignee_name, assignee_avatar, reporter_id, reporter_name,
-		       due_date::text, estimate_hours, logged_hours, position, attachments, tags, created_at, updated_at
-		FROM meegle_tasks
-		WHERE tenant_id = $1 AND id = $2
-	`, tenantID, id).Scan(
-		&t.ID, &t.TenantID, &t.ProjectID, &t.SprintID, &t.Title, &t.Description, &t.Status, &t.Priority,
+	dest := []any{
+		&t.ID, &t.TenantID, &t.ProjectID, &t.SprintID, &t.ParentTaskID, &t.Title, &t.Description, &t.Status, &t.Priority,
 		&t.AssigneeID, &t.AssigneeName, &t.AssigneeAvatar, &t.ReporterID, &t.ReporterName,
 		&t.DueDate, &t.EstimateHours, &t.LoggedHours, &t.Position, &attBytes, &tagBytes, &t.CreatedAt, &t.UpdatedAt,
-	)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, apperr.NotFound.WithMessage("Task not found")
-		}
+		&t.SubtaskCount, &t.SubtaskDone,
+	}
+	if withProject {
+		dest = append(dest, &t.ProjectName)
+	}
+	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal(attBytes, &t.Attachments)
@@ -343,6 +286,79 @@ func (s *store) TaskByID(ctx context.Context, tenantID, id string) (*Task, error
 	return &t, nil
 }
 
+// TaskFilter narrows a project's task list. ParentID "none" keeps top-level tasks only.
+type TaskFilter struct {
+	SprintID, Status, Priority, Search, ParentID string
+}
+
+func (s *store) Tasks(ctx context.Context, tenantID, projectID string, f TaskFilter) ([]Task, error) {
+	query := `SELECT ` + taskCols + ` FROM meegle_tasks t WHERE t.tenant_id = $1 AND t.project_id = $2`
+	args := []any{tenantID, projectID}
+	add := func(cond string, v any) {
+		args = append(args, v)
+		query += ` AND ` + strings.ReplaceAll(cond, "?", "$"+itoa(len(args)))
+	}
+	if f.SprintID != "" {
+		add(`t.sprint_id = ?`, f.SprintID)
+	}
+	if f.Status != "" {
+		add(`t.status = ?`, f.Status)
+	}
+	if f.Priority != "" {
+		add(`t.priority = ?`, f.Priority)
+	}
+	if f.Search != "" {
+		add(`(t.title ILIKE ? OR t.description ILIKE ?)`, "%"+f.Search+"%")
+	}
+	switch f.ParentID {
+	case "":
+	case "none":
+		query += ` AND t.parent_task_id IS NULL`
+	default:
+		add(`t.parent_task_id = ?`, f.ParentID)
+	}
+	query += ` ORDER BY t.position ASC, t.created_at DESC`
+	return s.taskList(ctx, query, args, false)
+}
+
+func (s *store) taskList(ctx context.Context, query string, args []any, withProject bool) ([]Task, error) {
+	rows, err := s.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []Task{}
+	for rows.Next() {
+		t, err := scanTask(rows, withProject)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, *t)
+	}
+	return list, rows.Err()
+}
+
+// MyTasks lists the open tasks assigned to userID in projects they can see, soonest due first.
+func (s *store) MyTasks(ctx context.Context, tenantID, userID string, all bool, limit, offset int) ([]Task, error) {
+	return s.taskList(ctx, `SELECT `+taskCols+`, p.name FROM meegle_tasks t JOIN meegle_projects p ON p.id = t.project_id
+		WHERE t.tenant_id = $1 AND t.assignee_id = $2 AND t.status <> 'done'
+		  AND ($3 OR p.owner_id = $2 OR EXISTS (SELECT 1 FROM meegle_project_members m WHERE m.project_id = p.id AND m.user_id = $2))
+		ORDER BY t.due_date ASC NULLS LAST, t.created_at DESC LIMIT $4 OFFSET $5`,
+		[]any{tenantID, userID, all, limit, offset}, true)
+}
+
+func (s *store) TaskByID(ctx context.Context, tenantID, id string) (*Task, error) {
+	t, err := scanTask(s.db.QueryRow(ctx, `SELECT `+taskCols+` FROM meegle_tasks t WHERE t.tenant_id = $1 AND t.id = $2`, tenantID, id), false)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.NotFound.WithMessage("Task not found")
+	}
+	return t, err
+}
+
+func (s *store) touchProject(ctx context.Context, tenantID, projectID string) {
+	_, _ = s.db.Exec(ctx, `UPDATE meegle_projects SET updated_at = NOW() WHERE tenant_id = $1 AND id = $2`, tenantID, projectID)
+}
+
 func (s *store) CreateTask(ctx context.Context, tenantID, projectID, reporterID, reporterName string, in CreateTaskInput) (*Task, error) {
 	tid := "tsk-" + id.New()
 	st := in.Status
@@ -353,7 +369,6 @@ func (s *store) CreateTask(ctx context.Context, tenantID, projectID, reporterID,
 	if pr == "" {
 		pr = "medium"
 	}
-
 	tags := in.Tags
 	if tags == nil {
 		tags = []string{}
@@ -363,41 +378,32 @@ func (s *store) CreateTask(ctx context.Context, tenantID, projectID, reporterID,
 	var maxPos float64
 	_ = s.db.QueryRow(ctx, `SELECT COALESCE(MAX(position), 0) FROM meegle_tasks WHERE tenant_id = $1 AND project_id = $2 AND status = $3`, tenantID, projectID, st).Scan(&maxPos)
 
-	var t Task
-	var outAtt, outTag []byte
-	err := s.db.QueryRow(ctx, `
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO meegle_tasks (
-			id, tenant_id, project_id, sprint_id, title, description, status, priority,
+			id, tenant_id, project_id, sprint_id, parent_task_id, title, description, status, priority,
 			assignee_id, assignee_name, reporter_id, reporter_name, due_date, estimate_hours, position, tags
-		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8,
-			$9, $10, $11, $12, $13, $14, $15, $16
-		)
-		RETURNING id, tenant_id, project_id, sprint_id, title, description, status, priority,
-		          assignee_id, assignee_name, assignee_avatar, reporter_id, reporter_name,
-		          due_date::text, estimate_hours, logged_hours, position, attachments, tags, created_at, updated_at
-	`, tid, tenantID, projectID, in.SprintID, in.Title, in.Description, st, pr,
-		in.AssigneeID, in.AssigneeName, reporterID, reporterName, in.DueDate, in.EstimateHours, maxPos+1.0, tagBytes).Scan(
-		&t.ID, &t.TenantID, &t.ProjectID, &t.SprintID, &t.Title, &t.Description, &t.Status, &t.Priority,
-		&t.AssigneeID, &t.AssigneeName, &t.AssigneeAvatar, &t.ReporterID, &t.ReporterName,
-		&t.DueDate, &t.EstimateHours, &t.LoggedHours, &t.Position, &outAtt, &outTag, &t.CreatedAt, &t.UpdatedAt,
-	)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+		tid, tenantID, projectID, in.SprintID, in.ParentTaskID, in.Title, in.Description, st, pr,
+		in.AssigneeID, in.AssigneeName, reporterID, reporterName, in.DueDate, in.EstimateHours, maxPos+1.0, tagBytes)
 	if err != nil {
 		return nil, err
 	}
-
-	_ = json.Unmarshal(outAtt, &t.Attachments)
-	_ = json.Unmarshal(outTag, &t.Tags)
-	_, _ = s.db.Exec(ctx, `UPDATE meegle_projects SET updated_at = NOW() WHERE tenant_id = $1 AND id = $2`, tenantID, projectID)
-	return &t, nil
+	s.touchProject(ctx, tenantID, projectID)
+	return s.TaskByID(ctx, tenantID, tid)
 }
 
-func (s *store) UpdateTask(ctx context.Context, tenantID, id string, in UpdateTaskInput) (*Task, error) {
-	current, err := s.TaskByID(ctx, tenantID, id)
-	if err != nil {
-		return nil, err
+// orClear applies an optional patch: nil keeps cur, "" clears it.
+func orClear(cur, in *string) *string {
+	if in == nil {
+		return cur
 	}
+	if *in == "" {
+		return nil
+	}
+	return in
+}
 
+func (s *store) UpdateTask(ctx context.Context, tenantID string, current *Task, in UpdateTaskInput) (*Task, error) {
 	title := current.Title
 	if in.Title != nil {
 		title = *in.Title
@@ -414,10 +420,13 @@ func (s *store) UpdateTask(ctx context.Context, tenantID, id string, in UpdateTa
 	if in.Priority != nil {
 		pr = *in.Priority
 	}
-
+	assignee := orClear(current.AssigneeID, in.AssigneeID)
 	assigneeName := current.AssigneeName
 	if in.AssigneeName != nil {
 		assigneeName = *in.AssigneeName
+	}
+	if assignee == nil {
+		assigneeName = ""
 	}
 	estHours := current.EstimateHours
 	if in.EstimateHours != nil {
@@ -427,68 +436,91 @@ func (s *store) UpdateTask(ctx context.Context, tenantID, id string, in UpdateTa
 	if in.LoggedHours != nil {
 		logHours = *in.LoggedHours
 	}
-
 	tags := current.Tags
 	if in.Tags != nil {
 		tags = in.Tags
 	}
 	tagBytes, _ := json.Marshal(tags)
-
 	att := current.Attachments
 	if in.Attachments != nil {
 		att = in.Attachments
 	}
 	attBytes, _ := json.Marshal(att)
 
-	var t Task
-	var outAtt, outTag []byte
-	err = s.db.QueryRow(ctx, `
+	_, err := s.db.Exec(ctx, `
 		UPDATE meegle_tasks
 		SET sprint_id = $1, title = $2, description = $3, status = $4, priority = $5,
 		    assignee_id = $6, assignee_name = $7, due_date = $8, estimate_hours = $9,
 		    logged_hours = $10, tags = $11, attachments = $12, updated_at = NOW()
-		WHERE tenant_id = $13 AND id = $14
-		RETURNING id, tenant_id, project_id, sprint_id, title, description, status, priority,
-		          assignee_id, assignee_name, assignee_avatar, reporter_id, reporter_name,
-		          due_date::text, estimate_hours, logged_hours, position, attachments, tags, created_at, updated_at
-	`, in.SprintID, title, desc, st, pr, in.AssigneeID, assigneeName, in.DueDate, estHours,
-		logHours, tagBytes, attBytes, tenantID, id).Scan(
-		&t.ID, &t.TenantID, &t.ProjectID, &t.SprintID, &t.Title, &t.Description, &t.Status, &t.Priority,
-		&t.AssigneeID, &t.AssigneeName, &t.AssigneeAvatar, &t.ReporterID, &t.ReporterName,
-		&t.DueDate, &t.EstimateHours, &t.LoggedHours, &t.Position, &outAtt, &outTag, &t.CreatedAt, &t.UpdatedAt,
-	)
+		WHERE tenant_id = $13 AND id = $14`,
+		orClear(current.SprintID, in.SprintID), title, desc, st, pr, assignee, assigneeName,
+		orClear(current.DueDate, in.DueDate), estHours, logHours, tagBytes, attBytes, tenantID, current.ID)
 	if err != nil {
 		return nil, err
 	}
-
-	_ = json.Unmarshal(outAtt, &t.Attachments)
-	_ = json.Unmarshal(outTag, &t.Tags)
-	_, _ = s.db.Exec(ctx, `UPDATE meegle_projects SET updated_at = NOW() WHERE tenant_id = $1 AND id = $2`, tenantID, t.ProjectID)
-	return &t, nil
+	s.touchProject(ctx, tenantID, current.ProjectID)
+	return s.TaskByID(ctx, tenantID, current.ID)
 }
 
 func (s *store) MoveTask(ctx context.Context, tenantID, id, status string, position float64) (*Task, error) {
-	var t Task
-	var outAtt, outTag []byte
-	err := s.db.QueryRow(ctx, `
-		UPDATE meegle_tasks
-		SET status = $1, position = $2, updated_at = NOW()
-		WHERE tenant_id = $3 AND id = $4
-		RETURNING id, tenant_id, project_id, sprint_id, title, description, status, priority,
-		          assignee_id, assignee_name, assignee_avatar, reporter_id, reporter_name,
-		          due_date::text, estimate_hours, logged_hours, position, attachments, tags, created_at, updated_at
-	`, status, position, tenantID, id).Scan(
-		&t.ID, &t.TenantID, &t.ProjectID, &t.SprintID, &t.Title, &t.Description, &t.Status, &t.Priority,
-		&t.AssigneeID, &t.AssigneeName, &t.AssigneeAvatar, &t.ReporterID, &t.ReporterName,
-		&t.DueDate, &t.EstimateHours, &t.LoggedHours, &t.Position, &outAtt, &outTag, &t.CreatedAt, &t.UpdatedAt,
-	)
+	var projectID string
+	err := s.db.QueryRow(ctx, `UPDATE meegle_tasks SET status = $1, position = $2, updated_at = NOW()
+		WHERE tenant_id = $3 AND id = $4 RETURNING project_id`, status, position, tenantID, id).Scan(&projectID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.NotFound.WithMessage("Task not found")
+	}
 	if err != nil {
 		return nil, err
 	}
-	_ = json.Unmarshal(outAtt, &t.Attachments)
-	_ = json.Unmarshal(outTag, &t.Tags)
-	_, _ = s.db.Exec(ctx, `UPDATE meegle_projects SET updated_at = NOW() WHERE tenant_id = $1 AND id = $2`, tenantID, t.ProjectID)
-	return &t, nil
+	s.touchProject(ctx, tenantID, projectID)
+	return s.TaskByID(ctx, tenantID, id)
+}
+
+// ── members ───────────────────────────────────────────────────────────────
+
+func (s *store) Members(ctx context.Context, tenantID, projectID string) ([]ProjectMember, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT x.user_id, COALESCE(u.display_name, ''), x.is_owner FROM (
+			SELECT owner_id AS user_id, true AS is_owner FROM meegle_projects WHERE tenant_id = $1 AND id = $2
+			UNION
+			SELECT user_id, false FROM meegle_project_members m
+			 WHERE m.tenant_id = $1 AND m.project_id = $2
+			   AND user_id <> (SELECT owner_id FROM meegle_projects WHERE id = $2)
+		) x LEFT JOIN users u ON u.id = x.user_id
+		ORDER BY x.is_owner DESC, u.display_name`, tenantID, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ProjectMember{}
+	for rows.Next() {
+		var m ProjectMember
+		if err := rows.Scan(&m.UserID, &m.DisplayName, &m.IsOwner); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) AddMember(ctx context.Context, tenantID, projectID, userID string) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO meegle_project_members (project_id, tenant_id, user_id) VALUES ($1, $2, $3)
+		ON CONFLICT DO NOTHING`, projectID, tenantID, userID)
+	return err
+}
+
+func (s *store) RemoveMember(ctx context.Context, tenantID, projectID, userID string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM meegle_project_members WHERE tenant_id = $1 AND project_id = $2 AND user_id = $3`,
+		tenantID, projectID, userID)
+	return err
+}
+
+// Audience is everyone whose open project screens should refresh: the owner and the members.
+func (s *store) Audience(ctx context.Context, tenantID, projectID string) []string {
+	var ids []string
+	_ = s.db.QueryRow(ctx, `SELECT ARRAY[p.owner_id] || ARRAY(SELECT user_id FROM meegle_project_members m WHERE m.project_id = p.id)
+		FROM meegle_projects p WHERE p.tenant_id = $1 AND p.id = $2`, tenantID, projectID).Scan(&ids)
+	return ids
 }
 
 func (s *store) DeleteTask(ctx context.Context, tenantID, id string) error {

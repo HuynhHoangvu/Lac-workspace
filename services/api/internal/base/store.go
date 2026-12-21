@@ -298,6 +298,15 @@ func (s *store) createRecord(ctx context.Context, tenantID, tableID string, data
 	return r, err
 }
 
+func (s *store) recordTable(ctx context.Context, tenantID, recordID string) (string, error) {
+	var tableID string
+	err := s.db.QueryRow(ctx, `SELECT table_id FROM records WHERE id = $1 AND tenant_id = $2`, recordID, tenantID).Scan(&tableID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperr.NotFound
+	}
+	return tableID, err
+}
+
 func (s *store) updateRecord(ctx context.Context, tenantID, recordID string, data []byte) (Record, error) {
 	var r Record
 	err := s.db.QueryRow(ctx,

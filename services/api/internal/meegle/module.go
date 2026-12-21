@@ -1,6 +1,7 @@
 package meegle
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -12,10 +13,16 @@ import (
 
 type Deps struct {
 	DB *pgxpool.Pool
+	// Notifier, when set, tells assignees about new work and changed due dates.
+	Notifier Notifier
+	// Live, when set, tells project members' open screens that something changed.
+	Live func(ctx context.Context, tenantID string, userIDs []string, topic string)
 }
 
 func New(d Deps) *Service {
-	return NewService(d.DB)
+	s := NewService(d.DB)
+	s.notify, s.live = d.Notifier, d.Live
+	return s
 }
 
 type module struct {
