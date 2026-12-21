@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -135,6 +136,7 @@ func (h *handler) routes(r chi.Router) {
 	r.Post("/holidays", h.saveHoliday)
 	r.Delete("/holidays/{day}", h.deleteHoliday)
 	r.Get("/qr", h.qr)
+	r.Get("/away", h.away)
 }
 
 func (h *handler) today(w http.ResponseWriter, r *http.Request) {
@@ -380,4 +382,19 @@ func (h *handler) qr(w http.ResponseWriter, r *http.Request) {
 		"token": c.Token, "url": link, "refresh_at": c.RefreshAt, "expires_at": c.ExpiresAt,
 		"png": "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()),
 	})
+}
+
+// away: GET /attendance/away?from=&to=&user_ids=a,b — who is on approved leave, dates only.
+func (h *handler) away(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var ids []string
+	if v := q.Get("user_ids"); v != "" {
+		ids = strings.Split(v, ",")
+	}
+	list, err := h.svc.Away(r.Context(), ids, q.Get("from"), q.Get("to"))
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, list)
 }
