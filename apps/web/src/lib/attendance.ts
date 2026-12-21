@@ -26,9 +26,32 @@ export type AttendanceRecord = {
   reason: string;
   status: "ok" | "pending" | "approved" | "rejected";
   review_note: string;
+  source: "tap" | "auto" | "qr";
 };
 
-export type Today = { records: AttendanceRecord[]; zones: Zone[] };
+export type Shift = {
+  id: string;
+  dept_id: string | null;
+  dept_name: string;
+  name: string;
+  start_min: number;
+  end_min: number;
+  grace_min: number;
+  weekdays: number[]; // 0 = Sunday
+};
+export type ShiftInput = Omit<Shift, "id" | "dept_name"> & { id?: string };
+export type Holiday = { day: string; name: string };
+export type SheetDay = {
+  date: string;
+  status: "work" | "holiday" | "off" | "leave" | "absent" | "upcoming";
+  in: string | null;
+  out: string | null;
+  late_min: number;
+  early_min: number;
+  note: string;
+};
+
+export type Today = { records: AttendanceRecord[]; zones: Zone[]; shift: Shift | null; auto_open: boolean };
 export type Report = {
   month: string;
   days_worked: number;
@@ -36,6 +59,13 @@ export type Report = {
   pending: number;
   rejected: number;
   missing_clock_out: number;
+  late: number;
+  early: number;
+  leave_days: number;
+  holidays: number;
+  absent: number;
+  shift: Shift | null;
+  days: SheetDay[];
 };
 export type ClockInput = {
   kind: "in" | "out";
@@ -44,6 +74,8 @@ export type ClockInput = {
   accuracy_m: number;
   photo_file_id?: string;
   reason?: string;
+  auto?: boolean;
+  qr?: string;
 };
 export type Fix = { lat: number; lng: number; accuracy: number };
 
@@ -147,6 +179,78 @@ export function useReview() {
     onSuccess: done,
   });
 }
+
+export function useUndo() {
+  const done = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/attendance/records/${id}/undo`, { method: "POST" }),
+    onSuccess: done,
+  });
+}
+
+export function useShifts(enabled = true) {
+  const ws = useWs();
+  return useQuery({ queryKey: ["attendance", ws, "shifts"], queryFn: () => api<Shift[]>("/attendance/shifts"), enabled: !!ws && enabled });
+}
+
+export function useSaveShift() {
+  const done = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, ...body }: ShiftInput) =>
+      id
+        ? api<Shift>(`/attendance/shifts/${id}`, { method: "PATCH", body: JSON.stringify(body) })
+        : api<Shift>("/attendance/shifts", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: done,
+  });
+}
+
+export function useDeleteShift() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: (id: string) => api<void>(`/attendance/shifts/${id}`, { method: "DELETE" }), onSuccess: done });
+}
+
+export function useHolidays(year: number, enabled = true) {
+  const ws = useWs();
+  return useQuery({
+    queryKey: ["attendance", ws, "holidays", year],
+    queryFn: () => api<Holiday[]>(`/attendance/holidays?year=${year}`),
+    enabled: !!ws && enabled,
+  });
+}
+
+export function useSaveHoliday() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: (h: Holiday) => api<Holiday>("/attendance/holidays", { method: "POST", body: JSON.stringify(h) }), onSuccess: done });
+}
+
+export function useDeleteHoliday() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: (day: string) => api<void>(`/attendance/holidays/${day}`, { method: "DELETE" }), onSuccess: done });
+}
+
+export type OfficeQr = { token: string; url: string; png: string; refresh_at: string; expires_at: string };
+
+/** The office code; fetched again as soon as the shown one is due to change. */
+export function useOfficeQr() {
+  const ws = useWs();
+  return useQuery({
+    queryKey: ["attendance", ws, "qr"],
+    queryFn: () => api<OfficeQr>("/attendance/qr"),
+    enabled: !!ws,
+    refetchInterval: (q) => {
+      const at = q.state.data ? new Date(q.state.data.refresh_at).getTime() - Date.now() : 0;
+      return Math.max(1000, at + 300);
+    },
+    refetchIntervalInBackground: true,
+  });
+}
+
+/** "08:30" for minutes after midnight. */
+export const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+export const toMin = (v: string) => {
+  const [h, m] = v.split(":").map(Number);
+  return h * 60 + (m || 0);
+};
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
