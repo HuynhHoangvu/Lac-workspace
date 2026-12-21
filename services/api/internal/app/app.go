@@ -27,6 +27,7 @@ import (
 	"github.com/lark-platform/api/internal/calendar"
 	"github.com/lark-platform/api/internal/chat"
 	"github.com/lark-platform/api/internal/copilot"
+	"github.com/lark-platform/api/internal/doclib"
 	"github.com/lark-platform/api/internal/docs"
 	"github.com/lark-platform/api/internal/files"
 	"github.com/lark-platform/api/internal/forms"
@@ -199,6 +200,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 		files.NewModule(filesSvc, authMW.RequireAuth, tenant("")),
 		chat.NewModule(chatSvc, authMW.RequireAuth, tenant("chat"), cfg.WebBaseURL),
 		docs.NewModule(docsSvc, clientSidecarURL(cfg.RealtimeSidecarURL), authMW.RequireAuth, tenant("docs")),
+		doclib.NewModule(d.DB, authMW.RequireAuth, tenant("docs")),
 		meetings.NewModule(meetingsSvc, authMW.RequireAuth, tenant("meetings")),
 		notifications.NewModule(notificationsSvc, authMW.RequireAuth, tenant("")),
 		base.NewModule(baseSvc, authMW.RequireAuth, tenant("base")),

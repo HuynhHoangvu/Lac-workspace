@@ -225,27 +225,27 @@ func (s *store) deleteFolder(ctx context.Context, tenantID, id string) error {
 	return nil
 }
 
-func (s *store) listFolders(ctx context.Context, tenantID string, parentID *string, search string) ([]Folder, error) {
-	var q string
-	var args []any
-	if search != "" {
-		q = `SELECT id, tenant_id, parent_id, owner_id, name, created_at, updated_at
-		     FROM drive_folders
-		     WHERE tenant_id = $1 AND name ILIKE $2
-		     ORDER BY name ASC LIMIT 200`
-		args = []any{tenantID, "%" + search + "%"}
-	} else if parentID == nil {
-		q = `SELECT id, tenant_id, parent_id, owner_id, name, created_at, updated_at
-		     FROM drive_folders
-		     WHERE tenant_id = $1 AND parent_id IS NULL
-		     ORDER BY name ASC`
-		args = []any{tenantID}
-	} else {
-		q = `SELECT id, tenant_id, parent_id, owner_id, name, created_at, updated_at
-		     FROM drive_folders
-		     WHERE tenant_id = $1 AND parent_id = $2
-		     ORDER BY name ASC`
-		args = []any{tenantID, *parentID}
+// Listings show only what doc_level opens to the caller ($2 user, $3 role) and nothing in the trash.
+const (
+	folderVisible = ` AND trashed_at IS NULL AND doc_level('folder', id, $2, $3) > 0`
+	fileVisible   = ` AND trashed_at IS NULL AND doc_level('file', id, $2, $3) > 0`
+	folderCols    = `id, tenant_id, parent_id, owner_id, name, created_at, updated_at`
+	fileCols      = `id, tenant_id, owner_id, folder_id, storage_key, filename, content_type,
+		            size_bytes, status, created_at, COALESCE(updated_at, created_at)`
+)
+
+func (s *store) listFolders(ctx context.Context, tenantID, userID, role string, parentID *string, search string) ([]Folder, error) {
+	args := []any{tenantID, userID, role}
+	q := `SELECT ` + folderCols + ` FROM drive_folders WHERE tenant_id = $1` + folderVisible
+	switch {
+	case search != "":
+		q += ` AND name ILIKE $4 ORDER BY name ASC LIMIT 200`
+		args = append(args, "%"+search+"%")
+	case parentID == nil:
+		q += ` AND parent_id IS NULL ORDER BY name ASC`
+	default:
+		q += ` AND parent_id = $4 ORDER BY name ASC`
+		args = append(args, *parentID)
 	}
 	rows, err := s.db.Query(ctx, q, args...)
 	if err != nil {
@@ -263,30 +263,18 @@ func (s *store) listFolders(ctx context.Context, tenantID string, parentID *stri
 	return out, rows.Err()
 }
 
-func (s *store) listFiles(ctx context.Context, tenantID, userID string, folderID *string, search string) ([]File, error) {
-	var q string
-	var args []any
-	if search != "" {
-		q = `SELECT id, tenant_id, owner_id, folder_id, storage_key, filename, content_type,
-		            size_bytes, status, created_at, COALESCE(updated_at, created_at)
-		     FROM files
-		     WHERE tenant_id = $1 AND ` + inDrive + ` AND status = 'ready' AND filename ILIKE $3
-		     ORDER BY created_at DESC LIMIT 300`
-		args = []any{tenantID, userID, "%" + search + "%"}
-	} else if folderID == nil {
-		q = `SELECT id, tenant_id, owner_id, folder_id, storage_key, filename, content_type,
-		            size_bytes, status, created_at, COALESCE(updated_at, created_at)
-		     FROM files
-		     WHERE tenant_id = $1 AND ` + inDrive + ` AND status = 'ready' AND folder_id IS NULL
-		     ORDER BY created_at DESC`
-		args = []any{tenantID, userID}
-	} else {
-		q = `SELECT id, tenant_id, owner_id, folder_id, storage_key, filename, content_type,
-		            size_bytes, status, created_at, COALESCE(updated_at, created_at)
-		     FROM files
-		     WHERE tenant_id = $1 AND ` + inDrive + ` AND status = 'ready' AND folder_id = $3
-		     ORDER BY created_at DESC`
-		args = []any{tenantID, userID, *folderID}
+func (s *store) listFiles(ctx context.Context, tenantID, userID, role string, folderID *string, search string) ([]File, error) {
+	args := []any{tenantID, userID, role}
+	q := `SELECT ` + fileCols + ` FROM files WHERE tenant_id = $1 AND ` + inDrive + ` AND status = 'ready'` + fileVisible
+	switch {
+	case search != "":
+		q += ` AND filename ILIKE $4 ORDER BY created_at DESC LIMIT 300`
+		args = append(args, "%"+search+"%")
+	case folderID == nil:
+		q += ` AND folder_id IS NULL ORDER BY created_at DESC`
+	default:
+		q += ` AND folder_id = $4 ORDER BY created_at DESC`
+		args = append(args, *folderID)
 	}
 	rows, err := s.db.Query(ctx, q, args...)
 	if err != nil {
@@ -305,11 +293,11 @@ func (s *store) listFiles(ctx context.Context, tenantID, userID string, folderID
 	return out, rows.Err()
 }
 
-func (s *store) stats(ctx context.Context, tenantID, userID string) (DriveStats, error) {
-	const q = `SELECT COUNT(*), COALESCE(SUM(size_bytes), 0)
-	           FROM files WHERE tenant_id = $1 AND ` + inDrive + ` AND status = 'ready'`
+func (s *store) stats(ctx context.Context, tenantID, userID, role string) (DriveStats, error) {
+	q := `SELECT COUNT(*), COALESCE(SUM(size_bytes), 0)
+	      FROM files WHERE tenant_id = $1 AND ` + inDrive + ` AND status = 'ready'` + fileVisible
 	var st DriveStats
-	err := s.db.QueryRow(ctx, q, tenantID, userID).Scan(&st.TotalFiles, &st.TotalBytes)
+	err := s.db.QueryRow(ctx, q, tenantID, userID, role).Scan(&st.TotalFiles, &st.TotalBytes)
 	return st, err
 }
 

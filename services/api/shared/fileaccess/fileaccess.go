@@ -1,5 +1,6 @@
-// Package fileaccess decides who may open a file. A file has no permissions of its own: a Drive file
-// is visible to the workspace, an attachment to whoever may see the thing it is attached to. Every
+// Package fileaccess decides who may open a file. A Drive file follows the document tree
+// (shared/doctree: its folders, grants and general access); an attachment is visible to whoever
+// may see the thing it is attached to. Every
 // path that reads a file, or attaches an existing one, goes through Check. Attaching has to be
 // checked too: otherwise sending someone else's file id to yourself would be a way to open it.
 package fileaccess
@@ -26,7 +27,7 @@ const countVisible = `
 SELECT count(*) FROM files f
 WHERE f.tenant_id = $1 AND f.id = ANY($2) AND (
      f.owner_id = $3
-  OR f.in_drive
+  OR (f.in_drive AND doc_level('file', f.id, $3, $4) > 0)
   OR EXISTS (SELECT 1 FROM message_attachments a
              JOIN messages m ON m.id = a.message_id AND m.deleted_at IS NULL
              JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = $3

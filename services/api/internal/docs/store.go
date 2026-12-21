@@ -3,7 +3,6 @@ package docs
 import (
 	"context"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,6 +28,7 @@ type Document struct {
 	TenantID    string
 	SpaceID     *string
 	ParentID    *string
+	FolderID    *string
 	Title       string
 	Icon        *string
 	Visibility  string
@@ -67,12 +67,12 @@ func (s *store) listSpaces(ctx context.Context, tenantID string) ([]Space, error
 	return out, rows.Err()
 }
 
-const docCols = `id, tenant_id, wiki_space_id, parent_id, title, icon, visibility,
+const docCols = `id, tenant_id, wiki_space_id, parent_id, folder_id, title, icon, visibility,
 	content_text, created_by, archived_at, created_at, updated_at`
 
 func scanDoc(row pgx.Row) (Document, error) {
 	var d Document
-	err := row.Scan(&d.ID, &d.TenantID, &d.SpaceID, &d.ParentID, &d.Title, &d.Icon, &d.Visibility,
+	err := row.Scan(&d.ID, &d.TenantID, &d.SpaceID, &d.ParentID, &d.FolderID, &d.Title, &d.Icon, &d.Visibility,
 		&d.ContentText, &d.CreatedBy, &d.ArchivedAt, &d.CreatedAt, &d.UpdatedAt)
 	return d, err
 }
@@ -86,10 +86,10 @@ func (s *store) createDocument(ctx context.Context, d Document) (Document, error
 		d.Visibility = "workspace"
 	}
 	row := s.db.QueryRow(ctx,
-		`INSERT INTO documents (id, tenant_id, wiki_space_id, parent_id, title, icon, visibility, created_by)
-		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+		`INSERT INTO documents (id, tenant_id, wiki_space_id, parent_id, folder_id, title, icon, visibility, created_by)
+		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 		 RETURNING `+docCols,
-		d.ID, d.TenantID, d.SpaceID, d.ParentID, d.Title, d.Icon, d.Visibility, d.CreatedBy)
+		d.ID, d.TenantID, d.SpaceID, d.ParentID, d.FolderID, d.Title, d.Icon, d.Visibility, d.CreatedBy)
 	return scanDoc(row)
 }
 
@@ -224,44 +224,60 @@ func (s *store) archive(ctx context.Context, tenantID, docID string) error {
 	return nil
 }
 
-// explicitGrant returns "read", "write" or "" — the highest explicit permission
-// the user has on this document via resource_permissions.
-func (s *store) explicitGrant(ctx context.Context, tenantID, docID, userID string) (string, error) {
-	rows, err := s.db.Query(ctx,
-		`SELECT action, effect FROM resource_permissions
-		 WHERE tenant_id = $1 AND resource_type = 'document' AND resource_id = $2
-		   AND subject_type = 'user' AND subject_id = $3`, tenantID, docID, userID)
+// grant sets one person's level on the document, replacing the level they had (a deny stays).
+func (s *store) grant(ctx context.Context, tenantID, docID, subjectID, level string) error {
+	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return "", err
+		return err
 	}
-	defer rows.Close()
-	best := ""
-	for rows.Next() {
-		var action, effect string
-		if err := rows.Scan(&action, &effect); err != nil {
-			return "", err
-		}
-		if effect == "deny" {
-			return "deny", nil
-		}
-		if action == "write" || action == "*" {
-			best = "write"
-		} else if action == "read" && best == "" {
-			best = "read"
-		}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx,
+		`DELETE FROM resource_permissions WHERE tenant_id = $1 AND subject_type = 'user' AND subject_id = $2
+		   AND resource_type = 'document' AND resource_id = $3 AND effect = 'allow'`,
+		tenantID, subjectID, docID); err != nil {
+		return err
 	}
-	return best, rows.Err()
-}
-
-func (s *store) grant(ctx context.Context, tenantID, docID, subjectID, action string) error {
-	_, err := s.db.Exec(ctx,
+	if _, err := tx.Exec(ctx,
 		`INSERT INTO resource_permissions
 		   (id, tenant_id, subject_type, subject_id, resource_type, resource_id, action, effect)
 		 VALUES ($1,$2,'user',$3,'document',$4,$5,'allow')
-		 ON CONFLICT (tenant_id, subject_type, subject_id, resource_type, resource_id, action)
-		 DO UPDATE SET effect = 'allow'`,
-		id.New(), tenantID, subjectID, docID, action)
-	return err
+		 ON CONFLICT (tenant_id, subject_type, subject_id, resource_type, resource_id, action) DO NOTHING`,
+		id.New(), tenantID, subjectID, docID, level); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *store) versions(ctx context.Context, tenantID, docID string) ([]Version, error) {
+	rows, err := s.db.Query(ctx,
+		`SELECT v.id, v.saved_by, COALESCE(u.display_name, ''), v.created_at
+		   FROM document_versions v LEFT JOIN users u ON u.id = v.saved_by
+		  WHERE v.document_id = $1 AND v.tenant_id = $2
+		  ORDER BY v.created_at DESC LIMIT 100`, docID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Version{}
+	for rows.Next() {
+		var v Version
+		if err := rows.Scan(&v.ID, &v.SavedBy, &v.SavedName, &v.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) versionState(ctx context.Context, tenantID, docID, versionID string) ([]byte, error) {
+	var b []byte
+	err := s.db.QueryRow(ctx,
+		`SELECT ydoc_state FROM document_versions WHERE id = $1 AND document_id = $2 AND tenant_id = $3`,
+		versionID, docID, tenantID).Scan(&b)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.NotFound
+	}
+	return b, err
 }
 
 type SearchHit struct {
@@ -269,24 +285,14 @@ type SearchHit struct {
 	Rank float32
 }
 
-func (s *store) search(ctx context.Context, tenantID, userID, query string, isAdmin bool, limit int) ([]SearchHit, error) {
-	q := `SELECT ` + docCols + `, ts_rank(tsv, websearch_to_tsquery('simple', $2)) AS rank
-	      FROM documents
-	      WHERE tenant_id = $1 AND archived_at IS NULL
-	        AND tsv @@ websearch_to_tsquery('simple', $2)`
-	args := []any{tenantID, query}
-	if !isAdmin {
-		q += ` AND (visibility = 'workspace' OR created_by = $3
-		            OR EXISTS (SELECT 1 FROM resource_permissions rp
-		                       WHERE rp.tenant_id = $1 AND rp.resource_type = 'document'
-		                         AND rp.resource_id = documents.id AND rp.subject_type = 'user'
-		                         AND rp.subject_id = $3 AND rp.effect = 'allow'))`
-		args = append(args, userID)
-	}
-	q += ` ORDER BY rank DESC LIMIT $` + strconv.Itoa(len(args)+1)
-	args = append(args, limit)
-
-	rows, err := s.db.Query(ctx, q, args...)
+func (s *store) search(ctx context.Context, tenantID, userID, role, query string, limit int) ([]SearchHit, error) {
+	rows, err := s.db.Query(ctx,
+		`SELECT `+docCols+`, ts_rank(tsv, websearch_to_tsquery('simple', $2)) AS rank
+		   FROM documents
+		  WHERE tenant_id = $1 AND archived_at IS NULL
+		    AND tsv @@ websearch_to_tsquery('simple', $2)
+		    AND doc_level('document', id, $3, $4) > 0
+		  ORDER BY rank DESC LIMIT $5`, tenantID, query, userID, role, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +300,7 @@ func (s *store) search(ctx context.Context, tenantID, userID, query string, isAd
 	var out []SearchHit
 	for rows.Next() {
 		var h SearchHit
-		if err := rows.Scan(&h.ID, &h.TenantID, &h.SpaceID, &h.ParentID, &h.Title, &h.Icon,
+		if err := rows.Scan(&h.ID, &h.TenantID, &h.SpaceID, &h.ParentID, &h.FolderID, &h.Title, &h.Icon,
 			&h.Visibility, &h.ContentText, &h.CreatedBy, &h.ArchivedAt, &h.CreatedAt, &h.UpdatedAt,
 			&h.Rank); err != nil {
 			return nil, err
