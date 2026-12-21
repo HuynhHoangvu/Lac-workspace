@@ -76,3 +76,31 @@ func TestRLSTenantIsolation(t *testing.T) {
 		t.Fatal("tenant A deleted tenant B rows")
 	}
 }
+
+// Every table holding tenant data must have row-level security on, including tables added after 00027.
+func TestRLSOnEveryTenantTable(t *testing.T) {
+	adminDSN := os.Getenv("LARK_TEST_ADMIN_DATABASE_URL")
+	if adminDSN == "" {
+		t.Skip("set LARK_TEST_ADMIN_DATABASE_URL")
+	}
+	ctx := context.Background()
+	admin, err := pgxpool.New(ctx, adminDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	rows, err := admin.Query(ctx, `
+		SELECT c.relname FROM pg_class c
+		JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped
+		WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace
+		  AND NOT (c.relrowsecurity AND c.relforcerowsecurity)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		_ = rows.Scan(&name)
+		t.Errorf("table %s has tenant_id but no forced row-level security", name)
+	}
+}

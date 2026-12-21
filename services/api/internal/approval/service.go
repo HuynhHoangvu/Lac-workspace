@@ -75,8 +75,28 @@ func (s *Service) checkDefinition(ctx context.Context, in *CreateDefinitionInput
 		in.Steps = []Step{{Type: "manager"}}
 	}
 	for i, st := range in.Steps {
+		bad := func(why string) error {
+			return apperr.Validation.WithFields(map[string]any{"steps": "step " + strconv.Itoa(i+1) + ": " + why})
+		}
+		if st.Mode != "" && st.Mode != "any" && st.Mode != "all" {
+			return bad("mode must be any or all")
+		}
+		if st.Level < 0 || st.Level > 5 {
+			return bad("level 1 to 5")
+		}
+		if st.When != nil {
+			for _, d := range st.When.DeptIDs {
+				if err := tenantref.Check(ctx, s.store.db, tenantref.Departments, tid, d); err != nil {
+					return bad("unknown department")
+				}
+			}
+		}
 		switch st.Type {
 		case "manager", "hr", "admin":
+		case "dept_head":
+			if st.DeptID == "" || tenantref.Check(ctx, s.store.db, tenantref.Departments, tid, st.DeptID) != nil {
+				return bad("pick a department")
+			}
 		case "users":
 			if len(st.UserIDs) == 0 {
 				return apperr.Validation.WithFields(map[string]any{"steps": "step " + strconv.Itoa(i+1) + " needs people"})
@@ -87,7 +107,7 @@ func (s *Service) checkDefinition(ctx context.Context, in *CreateDefinitionInput
 				}
 			}
 		default:
-			return apperr.Validation.WithFields(map[string]any{"steps": "type must be manager, hr, admin or users"})
+			return bad("type must be manager, dept_head, hr, admin or users")
 		}
 	}
 	for i, f := range in.FormSchema {
@@ -194,12 +214,33 @@ func (s *Service) canAct(ctx context.Context, r Request) bool {
 		return false
 	}
 	step := r.StepApprovers[r.CurrentStep-1]
+	mine := s.covers(ctx, step)
+	if len(mine) == 0 {
+		return false
+	}
+	if s.mode(r) == "all" { // still has someone of their own to agree for
+		voted, _ := s.store.votes(ctx, r.TenantID, r.ID, r.CurrentStep)
+		return slices.ContainsFunc(mine, func(u string) bool { return !slices.Contains(voted, u) })
+	}
+	return true
+}
+
+// covers: the approvers of a step the caller answers for (themselves, or those they stand in for).
+func (s *Service) covers(ctx context.Context, step []string) []string {
+	out := []string{}
 	for _, u := range s.actingFor(ctx) {
 		if slices.Contains(step, u) {
-			return true
+			out = append(out, u)
 		}
 	}
-	return false
+	return out
+}
+
+func (s *Service) mode(r Request) string {
+	if r.CurrentStep >= 1 && r.CurrentStep <= len(r.StepModes) {
+		return r.StepModes[r.CurrentStep-1]
+	}
+	return "any"
 }
 
 func (s *Service) canSee(ctx context.Context, r Request) bool {
@@ -219,7 +260,7 @@ func (s *Service) canSee(ctx context.Context, r Request) bool {
 
 // resolveSteps fixes the people of each step when a request is sent. A step with nobody left
 // (no head, or only the sender) goes to the admins; a step whose condition is not met is skipped.
-func (s *Service) resolveSteps(ctx context.Context, def Definition, applicant string, form map[string]any) ([][]string, error) {
+func (s *Service) resolveSteps(ctx context.Context, def Definition, applicant string, form map[string]any) ([][]string, []string, error) {
 	tid, db := reqctx.TenantID(ctx), s.store.db
 	steps := def.Steps
 	if len(steps) == 0 {
@@ -228,37 +269,52 @@ func (s *Service) resolveSteps(ctx context.Context, def Definition, applicant st
 			steps = []Step{{Type: "users", UserIDs: def.ApproverIDs}}
 		}
 	}
-	out := [][]string{}
+	out, modes := [][]string{}, []string{}
 	for _, st := range steps {
-		if st.When != nil && number(form[st.When.Field]) < st.When.Min {
+		if st.When != nil && st.When.Field != "" && number(form[st.When.Field]) < st.When.Min {
 			continue
+		}
+		if st.When != nil && len(st.When.DeptIDs) > 0 {
+			in, err := orgtree.InDepartments(ctx, db, tid, applicant, st.When.DeptIDs)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !in {
+				continue
+			}
 		}
 		var people []string
 		var err error
 		switch st.Type {
 		case "manager":
-			people, err = orgtree.ManagersOf(ctx, db, tid, applicant)
+			people, err = orgtree.ManagersAt(ctx, db, tid, applicant, st.Level)
+		case "dept_head":
+			people, err = orgtree.DeptHeads(ctx, db, tid, st.DeptID)
 		case "hr":
 			people, err = orgtree.HRUsers(ctx, db, tid)
 		case "users":
 			people = st.UserIDs
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		people = without(people, applicant)
 		if len(people) == 0 {
 			admins, err := orgtree.Admins(ctx, db, tid)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			people = without(admins, applicant)
 		}
+		mode := "any"
+		if st.Mode == "all" && len(people) > 1 {
+			mode = "all"
+		}
 		if len(people) > 0 && (len(out) == 0 || !slices.Equal(out[len(out)-1], people)) {
-			out = append(out, people)
+			out, modes = append(out, people), append(modes, mode)
 		}
 	}
-	return out, nil
+	return out, modes, nil
 }
 
 func without(list []string, drop string) []string {
@@ -304,7 +360,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Req
 			return Request{}, apperr.Validation.WithFields(map[string]any{"end_date": "must be on or after start_date"})
 		}
 	}
-	steps, err := s.resolveSteps(ctx, def, uid, in.FormData)
+	steps, modes, err := s.resolveSteps(ctx, def, uid, in.FormData)
 	if err != nil {
 		return Request{}, wrap(err)
 	}
@@ -315,7 +371,7 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Req
 	}
 	req := Request{
 		ID: id.New(), TenantID: tid, DefinitionID: def.ID, ApplicantID: uid, Title: title, FormData: in.FormData,
-		Status: "pending", CurrentStep: 1, StepApprovers: steps, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		Status: "pending", CurrentStep: 1, StepApprovers: steps, StepModes: modes, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
 	if len(steps) == 0 { // nobody but the sender could decide: a one-person workspace
 		req.Status = "approved"
@@ -382,7 +438,19 @@ func (s *Service) Action(ctx context.Context, requestID string, in ActionInput) 
 		if r.Status == "pending" && !r.CanAct {
 			return Request{}, apperr.Forbidden // nobody decides their own request, nor a step that is not theirs
 		}
-		if r.CurrentStep < len(r.StepApprovers) {
+		if s.mode(r) == "all" {
+			moved, err := s.store.vote(ctx, tid, requestID, r.CurrentStep, len(r.StepApprovers),
+				s.covers(ctx, r.StepApprovers[r.CurrentStep-1]), r.StepApprovers[r.CurrentStep-1])
+			if err != nil {
+				return Request{}, wrap(err)
+			}
+			if moved && r.CurrentStep < len(r.StepApprovers) {
+				r.CurrentStep++
+				s.notifyStep(ctx, r, r.CurrentStep)
+			} else if moved {
+				s.tell(ctx, r, "approval.approved", "Đơn đã được duyệt: "+r.Title, "Đơn của bạn đã được duyệt."+condComment(in.Comment))
+			}
+		} else if r.CurrentStep < len(r.StepApprovers) {
 			ok, err := s.store.advance(ctx, tid, requestID, r.CurrentStep)
 			if err != nil {
 				return Request{}, wrap(err)

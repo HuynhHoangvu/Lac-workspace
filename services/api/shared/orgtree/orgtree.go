@@ -4,6 +4,8 @@ package orgtree
 
 import (
 	"context"
+	"slices"
+	"sort"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -21,6 +23,12 @@ const subtree = `(d.id = l.id OR (d.path || '/') LIKE (CASE WHEN l.path = '' THE
 // departments, or, when those have none (or only the user), of the closest ancestor that has one.
 // Empty when nobody leads the user; callers then fall back to admins.
 func ManagersOf(ctx context.Context, q Querier, tenantID, userID string) ([]string, error) {
+	return ManagersAt(ctx, q, tenantID, userID, 1)
+}
+
+// ManagersAt is ManagersOf for the level-th leader up: 1 is the nearest, 2 the one above them.
+// Past the top of the tree it returns the highest leaders there are.
+func ManagersAt(ctx context.Context, q Querier, tenantID, userID string, level int) ([]string, error) {
 	rows, err := q.Query(ctx, `
 		WITH mine AS (
 			SELECT d.id, d.path FROM department_members dm JOIN departments d ON d.id = dm.department_id
@@ -39,21 +47,43 @@ func ManagersOf(ctx context.Context, q Querier, tenantID, userID string) ([]stri
 		return nil, err
 	}
 	defer rows.Close()
-	best, out := -1, []string{}
+	byUp := map[int][]string{}
 	for rows.Next() {
 		var uid string
 		var up int
 		if err := rows.Scan(&uid, &up); err != nil {
 			return nil, err
 		}
-		switch {
-		case best == -1 || up < best:
-			best, out = up, []string{uid}
-		case up == best:
-			out = append(out, uid)
-		}
+		byUp[up] = append(byUp[up], uid)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	ups := make([]int, 0, len(byUp))
+	for up := range byUp {
+		ups = append(ups, up)
+	}
+	if len(ups) == 0 {
+		return []string{}, nil
+	}
+	sort.Ints(ups)
+	return byUp[ups[min(max(level, 1), len(ups))-1]], nil
+}
+
+// DeptHeads returns the heads of one department, or its deputies when it has no head.
+func DeptHeads(ctx context.Context, q Querier, tenantID, deptID string) ([]string, error) {
+	return ids(ctx, q, `
+		SELECT dm.user_id FROM department_members dm
+		JOIN memberships ms ON ms.tenant_id = $1 AND ms.user_id = dm.user_id AND ms.status = 'active'
+		WHERE dm.tenant_id = $1 AND dm.department_id = $2 AND dm.role = (
+			SELECT CASE WHEN bool_or(role = 'HEAD') THEN 'HEAD' ELSE 'DEPUTY' END
+			FROM department_members WHERE tenant_id = $1 AND department_id = $2)`, tenantID, deptID)
+}
+
+// InDepartments reports whether the user belongs to one of deptIDs or to a department below them.
+func InDepartments(ctx context.Context, q Querier, tenantID, userID string, deptIDs []string) (bool, error) {
+	people, err := DepartmentUsers(ctx, q, tenantID, deptIDs)
+	return slices.Contains(people, userID), err
 }
 
 // Manages reports whether managerID heads (or deputises) a department that holds userID.

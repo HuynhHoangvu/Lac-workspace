@@ -711,7 +711,7 @@ function StepProgress({ request }: { request: ApprovalRequest }) {
               <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${done ? "bg-emerald-600 text-white" : now ? "bg-amber-500 text-white" : "bg-slate-200 text-slate-600"}`}>
                 {done ? "✓" : n}
               </span>
-              <span className="min-w-0 truncate">{people.map(nameOf).join(", ")}</span>
+              <span className="min-w-0 truncate">{people.map(nameOf).join(", ")}{request.step_modes?.[i] === "all" && " · tất cả cùng duyệt"}</span>
               {now && <span className="ml-auto shrink-0 font-semibold">Đang chờ</span>}
             </li>
           );

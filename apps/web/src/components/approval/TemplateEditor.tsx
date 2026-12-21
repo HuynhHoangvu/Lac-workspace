@@ -16,6 +16,7 @@ const FIELD_TYPES: [FormField["type"], string][] = [
 ];
 const STEP_TYPES: [ApprovalStep["type"], string][] = [
   ["manager", "Trưởng phòng của người gửi"],
+  ["dept_head", "Trưởng của một phòng cố định"],
   ["hr", "Nhân sự"],
   ["admin", "Quản trị viên"],
   ["users", "Người cụ thể"],
@@ -50,6 +51,7 @@ export function TemplateEditor({ template, onClose }: { template: ApprovalDefini
     return new Map((links ?? []).map((l) => [l.user_id, names.get(l.department_id) ?? ""]));
   }, [depts, links]);
   const numberFields = fields.filter((f) => f.type === "number");
+  const deptList = depts ?? [];
 
   const setField = (i: number, f: Partial<FormField>) => setFields((xs) => xs.map((x, j) => (j === i ? { ...x, ...f } : x)));
   const setStep = (i: number, s: Partial<ApprovalStep>) => setSteps((xs) => xs.map((x, j) => (j === i ? { ...x, ...s } : x)));
@@ -58,6 +60,7 @@ export function TemplateEditor({ template, onClose }: { template: ApprovalDefini
     if (!name.trim()) return setErr("Cần đặt tên mẫu đơn.");
     if (fields.some((f) => !f.label.trim())) return setErr("Mỗi trường cần có tên.");
     if (steps.some((s) => s.type === "users" && !s.user_ids?.length)) return setErr("Bước \"Người cụ thể\" cần chọn ít nhất một người.");
+    if (steps.some((s) => s.type === "dept_head" && !s.dept_id)) return setErr("Cần chọn phòng ban cho bước \"Trưởng của một phòng cố định\".");
     // A leave template must carry the two dates attendance reads.
     const form = leave
       ? [
@@ -181,9 +184,46 @@ export function TemplateEditor({ template, onClose }: { template: ApprovalDefini
                     </button>
                   )}
                 </div>
+                {s.type === "manager" && (
+                  <select className={`${box} mt-2`} value={s.level ?? 1} onChange={(e) => setStep(i, { level: Number(e.target.value) })} aria-label="Cấp duyệt">
+                    <option value={1}>Trưởng phòng trực tiếp</option>
+                    <option value={2}>Cấp trên của trưởng phòng</option>
+                    <option value={3}>Cao hơn một cấp nữa</option>
+                  </select>
+                )}
+                {s.type === "dept_head" && (
+                  <select className={`${box} mt-2`} value={s.dept_id ?? ""} onChange={(e) => setStep(i, { dept_id: e.target.value })} aria-label="Phòng ban duyệt">
+                    <option value="">Chọn phòng ban…</option>
+                    {deptList.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                )}
                 {s.type === "users" && (
                   <div className="mt-2">
                     <PeoplePicker people={people} deptOf={deptOf} value={s.user_ids ?? []} onChange={(ids) => setStep(i, { user_ids: ids })} />
+                  </div>
+                )}
+                {s.type !== "manager" && (
+                  <select className={`${box} mt-2`} value={s.mode ?? "any"} onChange={(e) => setStep(i, { mode: e.target.value as "any" | "all" })} aria-label="Cách duyệt khi có nhiều người">
+                    <option value="any">Một người duyệt là đủ</option>
+                    <option value="all">Tất cả phải cùng duyệt</option>
+                  </select>
+                )}
+                {deptList.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300"
+                        checked={!!s.when?.dept_ids?.length}
+                        onChange={(e) => setStep(i, { when: { ...s.when, dept_ids: e.target.checked ? [deptList[0].id] : undefined } })}
+                      />
+                      Chỉ khi người gửi thuộc
+                    </label>
+                    {!!s.when?.dept_ids?.length && (
+                      <select className={inline} value={s.when.dept_ids[0]} onChange={(e) => setStep(i, { when: { ...s.when, dept_ids: [e.target.value] } })} aria-label="Phòng ban của người gửi">
+                        {deptList.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                      </select>
+                    )}
                   </div>
                 )}
                 {numberFields.length > 0 && (
@@ -192,12 +232,12 @@ export function TemplateEditor({ template, onClose }: { template: ApprovalDefini
                       <input
                         type="checkbox"
                         className="h-4 w-4 rounded border-slate-300"
-                        checked={!!s.when}
-                        onChange={(e) => setStep(i, { when: e.target.checked ? { field: numberFields[0].id, min: 0 } : undefined })}
+                        checked={!!s.when?.field}
+                        onChange={(e) => setStep(i, { when: { ...s.when, ...(e.target.checked ? { field: numberFields[0].id, min: 0 } : { field: undefined, min: undefined }) } })}
                       />
-                      Chỉ khi
+                      Chỉ khi số tiền
                     </label>
-                    {s.when && (
+                    {s.when?.field && (
                       <>
                         <select className={inline} value={s.when.field} onChange={(e) => setStep(i, { when: { ...s.when!, field: e.target.value } })}>
                           {numberFields.map((f) => <option key={f.id} value={f.id}>{f.label || "Trường số"}</option>)}

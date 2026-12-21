@@ -13,9 +13,12 @@ export type FormField = {
 
 /** One level of a template. manager = the sender's head; when = only from this amount. */
 export type ApprovalStep = {
-  type: "manager" | "hr" | "admin" | "users";
+  type: "manager" | "dept_head" | "hr" | "admin" | "users";
   user_ids?: string[];
-  when?: { field: string; min: number };
+  level?: number; // manager: 1 = direct head, 2 = the head above
+  dept_id?: string; // dept_head
+  mode?: "any" | "all";
+  when?: { field?: string; min?: number; dept_ids?: string[] };
 };
 
 export type ApprovalDefinition = {
@@ -57,6 +60,7 @@ export type ApprovalRequest = {
   status: "pending" | "approved" | "rejected" | "cancelled";
   current_step: number;
   step_approvers: string[][];
+  step_modes?: ("any" | "all")[];
   can_act: boolean;
   created_at: string;
   updated_at: string;

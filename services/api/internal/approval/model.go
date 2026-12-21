@@ -13,17 +13,24 @@ type FormField struct {
 	Options     []string `json:"options,omitempty"`
 }
 
-// Step is one level of a template. Type: manager (the sender's head), hr, admin, users.
-// When set, the step only applies if the number in that form field reaches Min.
+// Step is one level of a template. Type: manager (the sender's head, Level 1 or higher up),
+// dept_head (the head of DeptID), hr, admin, users. Mode "all" needs every approver of the step;
+// the default "any" needs one. When limits the step to some requests.
 type Step struct {
 	Type    string     `json:"type"`
 	UserIDs []string   `json:"user_ids,omitempty"`
+	Level   int        `json:"level,omitempty"`
+	DeptID  string     `json:"dept_id,omitempty"`
+	Mode    string     `json:"mode,omitempty"`
 	When    *Condition `json:"when,omitempty"`
 }
 
+// Condition: the number in form field Field reaches Min, and/or the sender is in one of DeptIDs
+// (sub-departments included).
 type Condition struct {
-	Field string  `json:"field"`
-	Min   float64 `json:"min"`
+	Field   string   `json:"field,omitempty"`
+	Min     float64  `json:"min,omitempty"`
+	DeptIDs []string `json:"dept_ids,omitempty"`
 }
 
 type Definition struct {
@@ -55,6 +62,7 @@ type Request struct {
 	Status         string         `json:"status"` // pending, approved, rejected, cancelled
 	CurrentStep    int            `json:"current_step"`
 	StepApprovers  [][]string     `json:"step_approvers"`
+	StepModes      []string       `json:"step_modes"`
 	CanAct         bool           `json:"can_act"`
 	CreatedAt      time.Time      `json:"created_at"`
 	UpdatedAt      time.Time      `json:"updated_at"`

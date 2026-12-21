@@ -144,4 +144,45 @@ func TestIntegrationOrgRolesAndApprovalSteps(t *testing.T) {
 	if resp, _ := bob.do("GET", "/attendance/admin/summary?month=2026-05", nil); resp.StatusCode != 200 {
 		t.Fatalf("HR summary: %d", resp.StatusCode)
 	}
+
+	// Custom routing: a fixed department's head, the head one level up, all must agree,
+	// and a step only for senders of one department.
+	tpl := func(steps []map[string]any) string {
+		resp, body := alice.do("POST", "/approval/definitions", map[string]any{"name": "T", "group_name": "G", "steps": steps})
+		if resp.StatusCode != 201 {
+			t.Fatalf("template: %d %#v", resp.StatusCode, body)
+		}
+		return dataMap(body)["id"].(string)
+	}
+	steps := func(r map[string]any) []any { return r["step_approvers"].([]any) }
+	if got := steps(submit(bob, tpl([]map[string]any{{"type": "dept_head", "dept_id": sales}}), map[string]any{})); got[0].([]any)[0] != headID {
+		t.Fatalf("fixed department head: %v", got)
+	}
+	if resp, _ := alice.do("PUT", "/workspaces/"+ws+"/departments/"+north+"/members/"+empID+"/role", map[string]any{"role": "MEMBER"}); resp.StatusCode != 204 {
+		t.Fatal("role reset")
+	}
+	put(north, subID)
+	alice.do("PUT", "/workspaces/"+ws+"/departments/"+north+"/members/"+subID+"/role", map[string]any{"role": "HEAD"})
+	two := steps(submit(emp, tpl([]map[string]any{{"type": "manager"}, {"type": "manager", "level": 2}}), map[string]any{}))
+	if len(two) != 2 || two[0].([]any)[0] != subID || two[1].([]any)[0] != headID {
+		t.Fatalf("level 1 then 2: %v", two)
+	}
+	all := submit(emp, tpl([]map[string]any{{"type": "users", "user_ids": []string{bobID, headID}, "mode": "all"}}), map[string]any{})
+	aid := all["id"].(string)
+	if act(bob, aid, "approve")["status"] != "pending" {
+		t.Fatal("one of two finished an all-must-agree step")
+	}
+	if resp, _ := bob.do("POST", "/approval/requests/"+aid+"/action", map[string]any{"action": "approve"}); resp.StatusCode != 403 {
+		t.Fatalf("same person agreed twice: %d", resp.StatusCode)
+	}
+	if act(head, aid, "approve")["status"] != "approved" {
+		t.Fatal("both agreed but the request is still open")
+	}
+	only := tpl([]map[string]any{{"type": "admin"}, {"type": "users", "user_ids": []string{bobID}, "when": map[string]any{"dept_ids": []string{north}}}})
+	if n := len(steps(submit(emp, only, map[string]any{}))); n != 2 {
+		t.Fatalf("sender in Miền Bắc: %d steps, want 2", n)
+	}
+	if n := len(steps(submit(head, only, map[string]any{}))); n != 1 {
+		t.Fatalf("sender outside Miền Bắc: %d steps, want 1", n)
+	}
 }

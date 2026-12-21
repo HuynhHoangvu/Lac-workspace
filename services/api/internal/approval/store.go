@@ -200,25 +200,26 @@ func (s *store) insertRequest(ctx context.Context, r Request) error {
 		dataBytes = []byte("{}")
 	}
 	_, err = s.db.Exec(ctx, `
-		INSERT INTO approval_requests (id, tenant_id, definition_id, applicant_id, title, form_data, status, current_step, created_at, updated_at, step_approvers)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-	`, r.ID, r.TenantID, r.DefinitionID, r.ApplicantID, r.Title, dataBytes, r.Status, r.CurrentStep, r.CreatedAt, r.UpdatedAt, stepsJSON(r.StepApprovers))
+		INSERT INTO approval_requests (id, tenant_id, definition_id, applicant_id, title, form_data, status, current_step, created_at, updated_at, step_approvers, step_modes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+	`, r.ID, r.TenantID, r.DefinitionID, r.ApplicantID, r.Title, dataBytes, r.Status, r.CurrentStep, r.CreatedAt, r.UpdatedAt, stepsJSON(r.StepApprovers), modesJSON(r.StepModes))
 	return err
 }
 
 func (s *store) requestByID(ctx context.Context, tenantID, id string) (Request, error) {
 	var r Request
-	var dataBytes, stepBytes []byte
+	var dataBytes, stepBytes, modeBytes []byte
 	err := s.db.QueryRow(ctx, `
 		SELECT req.id, req.tenant_id, req.definition_id, def.name, req.applicant_id, COALESCE(u.display_name, req.applicant_id),
-		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at, req.step_approvers
+		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at, req.step_approvers, req.step_modes
 		FROM approval_requests req
 		JOIN approval_definitions def ON def.id = req.definition_id
 		JOIN users u ON u.id = req.applicant_id
 		WHERE req.tenant_id = $1 AND req.id = $2
 	`, tenantID, id).Scan(&r.ID, &r.TenantID, &r.DefinitionID, &r.DefinitionName, &r.ApplicantID, &r.ApplicantName,
-		&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt, &stepBytes)
+		&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt, &stepBytes, &modeBytes)
 	_ = json.Unmarshal(stepBytes, &r.StepApprovers)
+	_ = json.Unmarshal(modeBytes, &r.StepModes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Request{}, apperr.NotFound
 	}
@@ -237,7 +238,7 @@ func (s *store) requestByID(ctx context.Context, tenantID, id string) (Request, 
 func (s *store) requests(ctx context.Context, tenantID, applicantID string, status string, tab string, isAdmin bool) ([]Request, error) {
 	query := `
 		SELECT req.id, req.tenant_id, req.definition_id, def.name, req.applicant_id, COALESCE(u.display_name, req.applicant_id),
-		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at, req.step_approvers
+		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at, req.step_approvers, req.step_modes
 		FROM approval_requests req
 		JOIN approval_definitions def ON def.id = req.definition_id
 		JOIN users u ON u.id = req.applicant_id
@@ -278,12 +279,13 @@ func (s *store) requests(ctx context.Context, tenantID, applicantID string, stat
 	out := make([]Request, 0)
 	for rows.Next() {
 		var r Request
-		var dataBytes, stepBytes []byte
+		var dataBytes, stepBytes, modeBytes []byte
 		if err := rows.Scan(&r.ID, &r.TenantID, &r.DefinitionID, &r.DefinitionName, &r.ApplicantID, &r.ApplicantName,
-			&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt, &stepBytes); err != nil {
+			&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt, &stepBytes, &modeBytes); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(stepBytes, &r.StepApprovers)
+	_ = json.Unmarshal(modeBytes, &r.StepModes)
 		_ = json.Unmarshal(dataBytes, &r.FormData)
 		out = append(out, r)
 	}
@@ -337,6 +339,67 @@ func (s *store) deleteDelegation(ctx context.Context, tenantID, userID, id strin
 		return apperr.NotFound
 	}
 	return err
+}
+
+func modesJSON(v []string) []byte {
+	if v == nil {
+		v = []string{}
+	}
+	b, _ := json.Marshal(v)
+	return b
+}
+
+// vote records that users agree at step of a request where every approver must agree. Once all of
+// required have, it moves the request on (next step, or approved) in the same transaction, so two
+// last voters at the same moment cannot both, or neither, finish it. Returns whether it moved on.
+func (s *store) vote(ctx context.Context, tenantID, requestID string, step, total int, users, required []string) (bool, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var status string
+	var cur int
+	err = tx.QueryRow(ctx, `SELECT status, current_step FROM approval_requests WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+		requestID, tenantID).Scan(&status, &cur)
+	if err != nil {
+		return false, err
+	}
+	if status != "pending" || cur != step {
+		return false, apperr.Conflict
+	}
+	for _, u := range users {
+		if _, err := tx.Exec(ctx, `INSERT INTO approval_votes (request_id, tenant_id, step, user_id) VALUES ($1, $2, $3, $4)
+			ON CONFLICT DO NOTHING`, requestID, tenantID, step, u); err != nil {
+			return false, err
+		}
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM approval_votes WHERE request_id = $1 AND step = $2 AND user_id = ANY($3)`,
+		requestID, step, required).Scan(&n); err != nil {
+		return false, err
+	}
+	done := n >= len(required)
+	if done {
+		q := `UPDATE approval_requests SET current_step = current_step + 1, updated_at = now() WHERE id = $1`
+		if step >= total {
+			q = `UPDATE approval_requests SET status = 'approved', updated_at = now() WHERE id = $1`
+		}
+		if _, err := tx.Exec(ctx, q, requestID); err != nil {
+			return false, err
+		}
+	}
+	return done, tx.Commit(ctx)
+}
+
+// votes lists who already agreed at a step.
+func (s *store) votes(ctx context.Context, tenantID, requestID string, step int) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT user_id FROM approval_votes WHERE request_id = $1 AND tenant_id = $2 AND step = $3`,
+		requestID, tenantID, step)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func stepsJSON(v [][]string) []byte {
