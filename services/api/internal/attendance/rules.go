@@ -450,7 +450,7 @@ func (s *Service) qrKey(ctx context.Context, tid string) ([]byte, error) {
 
 func qrSign(key []byte, tid string, slot int64) string {
 	m := hmac.New(sha256.New, key)
-	fmt.Fprintf(m, "%s|%d", tid, slot)
+	_, _ = fmt.Fprintf(m, "%s|%d", tid, slot) // hash.Hash.Write never fails
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:16])
 }
 
