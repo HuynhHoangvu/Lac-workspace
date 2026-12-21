@@ -152,7 +152,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 	minutesSvc := minutes.New(minutes.Deps{DB: d.DB})
 	okrSvc := okr.New(okr.Deps{DB: d.DB})
 	slidesSvc := slides.New(slides.Deps{DB: d.DB})
-	meegleSvc := meegle.New(meegle.Deps{DB: d.DB})
+	meegleSvc := meegle.New(meegle.Deps{DB: d.DB, Notifier: meegleNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed})
 	roomsSvc := rooms.New(rooms.Deps{DB: d.DB})
 	archivesSvc := archives.New(archives.Deps{DB: d.DB})
 	copilotSvc := copilot.New(copilot.Deps{Docs: docsSvc, Limiter: limiter, Audit: auditor, LLM: d.LLM})
