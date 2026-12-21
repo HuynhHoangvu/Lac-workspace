@@ -70,6 +70,7 @@ export function useChatSocket() {
       if (env.type === "changed") {
         // Another module changed something this person sees: reload that part (the API checks access).
         const topic = (env.data as { topic?: string })?.topic;
+        void qc.invalidateQueries({ queryKey: ["home", ws] });
         if (topic === "approval" || topic === "attendance" || topic === "calendar") {
           void qc.invalidateQueries({ queryKey: [topic, ws] });
         } else if (topic === "meegle") {
@@ -83,6 +84,7 @@ export function useChatSocket() {
       if (env.type === "notification.new") {
         void qc.invalidateQueries({ queryKey: ["notifications"] });
         void qc.invalidateQueries({ queryKey: ["announcements"] });
+        void qc.invalidateQueries({ queryKey: ["home", ws] });
         return;
       }
       const key = msgKey(env.conversation_id);

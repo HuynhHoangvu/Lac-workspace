@@ -222,6 +222,8 @@ func New(ctx context.Context, d Deps) http.Handler {
 		billing.NewModule(billingSvc, authMW.RequireAuth,
 			tenant("", admin.AuditRoutes(auditor, "billing", admin.BillingAuditActions))),
 		admin.NewModule(adminSvc, checker, authMW.RequireAuth, tenant("")),
+		&homeModule{db: d.DB, admin: adminSvc, approval: approvalSvc, attend: attendanceSvc, calendar: calendarSvc,
+			meegle: meegleSvc, notices: notificationsSvc, require: authMW.RequireAuth, tenant: tenant(""), vn: homeLoc()},
 	}
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Use(httpx.Idempotency(d.Redis))
