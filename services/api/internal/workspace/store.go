@@ -25,6 +25,8 @@ type Tenant struct {
 	LogoURL   *string
 	Status    string
 	MyRole    string // caller's role; set only by listTenantsForUser
+	IsHR      bool     // listTenantsForUser only
+	Leads     []string // departments the caller heads or deputises; listTenantsForUser only
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -32,6 +34,7 @@ type Tenant struct {
 type DepartmentMember struct {
 	DepartmentID string
 	UserID       string
+	Role         string
 }
 
 type Member struct {
@@ -41,6 +44,7 @@ type Member struct {
 	Role        string
 	Status      string
 	JoinedAt    *time.Time
+	IsHR        bool
 }
 
 type Department struct {
@@ -123,7 +127,8 @@ func (s *store) updateTenant(ctx context.Context, tid, name string, logo *string
 
 func (s *store) listTenantsForUser(ctx context.Context, uid string) ([]Tenant, error) {
 	rows, err := s.db.Query(ctx,
-		`SELECT t.id, t.name, t.slug, t.logo_url, t.status, m.role, t.created_at, t.updated_at
+		`SELECT t.id, t.name, t.slug, t.logo_url, t.status, m.role, t.created_at, t.updated_at, m.is_hr,
+		        ARRAY(SELECT department_id FROM department_members dm WHERE dm.tenant_id = t.id AND dm.user_id = $1 AND dm.role <> 'MEMBER')
 		 FROM tenants t
 		 JOIN memberships m ON m.tenant_id = t.id
 		 WHERE m.user_id = $1 AND m.status = 'active'
@@ -135,7 +140,7 @@ func (s *store) listTenantsForUser(ctx context.Context, uid string) ([]Tenant, e
 	var out []Tenant
 	for rows.Next() {
 		var t Tenant
-		if err := rows.Scan(&t.ID, &t.Name, &t.Slug, &t.LogoURL, &t.Status, &t.MyRole, &t.CreatedAt, &t.UpdatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Slug, &t.LogoURL, &t.Status, &t.MyRole, &t.CreatedAt, &t.UpdatedAt, &t.IsHR, &t.Leads); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -158,7 +163,7 @@ func (s *store) memberRole(ctx context.Context, tid, uid string) (string, error)
 
 func (s *store) listMembers(ctx context.Context, tid string) ([]Member, error) {
 	rows, err := s.db.Query(ctx,
-		`SELECT m.user_id, u.email, u.display_name, m.role, m.status, m.joined_at
+		`SELECT m.user_id, u.email, u.display_name, m.role, m.status, m.joined_at, m.is_hr
 		 FROM memberships m JOIN users u ON u.id = m.user_id
 		 WHERE m.tenant_id = $1
 		 ORDER BY m.created_at`, tid)
@@ -169,7 +174,7 @@ func (s *store) listMembers(ctx context.Context, tid string) ([]Member, error) {
 	var out []Member
 	for rows.Next() {
 		var m Member
-		if err := rows.Scan(&m.UserID, &m.Email, &m.DisplayName, &m.Role, &m.Status, &m.JoinedAt); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Email, &m.DisplayName, &m.Role, &m.Status, &m.JoinedAt, &m.IsHR); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -440,6 +445,24 @@ func (s *store) deleteDepartment(ctx context.Context, tid, deptID string) error 
 	return nil
 }
 
+func (s *store) setDepartmentRole(ctx context.Context, tid, deptID, uid, role string) error {
+	ct, err := s.db.Exec(ctx,
+		`UPDATE department_members SET role=$4 WHERE department_id=$1 AND user_id=$2 AND tenant_id=$3`, deptID, uid, tid, role)
+	if err == nil && ct.RowsAffected() == 0 {
+		return apperr.NotFound
+	}
+	return err
+}
+
+func (s *store) setHR(ctx context.Context, tid, uid string, on bool) error {
+	ct, err := s.db.Exec(ctx,
+		`UPDATE memberships SET is_hr=$3 WHERE tenant_id=$1 AND user_id=$2 AND status='active'`, tid, uid, on)
+	if err == nil && ct.RowsAffected() == 0 {
+		return apperr.NotFound
+	}
+	return err
+}
+
 func (s *store) removeUserFromDepartment(ctx context.Context, tid, deptID, uid string) error {
 	ct, err := s.db.Exec(ctx,
 		`DELETE FROM department_members WHERE department_id=$1 AND user_id=$2 AND tenant_id=$3`, deptID, uid, tid)
@@ -454,7 +477,7 @@ func (s *store) removeUserFromDepartment(ctx context.Context, tid, deptID, uid s
 
 func (s *store) listDepartmentMembers(ctx context.Context, tid string) ([]DepartmentMember, error) {
 	rows, err := s.db.Query(ctx,
-		`SELECT department_id, user_id FROM department_members WHERE tenant_id=$1 ORDER BY created_at`, tid)
+		`SELECT department_id, user_id, role FROM department_members WHERE tenant_id=$1 ORDER BY created_at`, tid)
 	if err != nil {
 		return nil, err
 	}
@@ -462,7 +485,7 @@ func (s *store) listDepartmentMembers(ctx context.Context, tid string) ([]Depart
 	var out []DepartmentMember
 	for rows.Next() {
 		var d DepartmentMember
-		if err := rows.Scan(&d.DepartmentID, &d.UserID); err != nil {
+		if err := rows.Scan(&d.DepartmentID, &d.UserID, &d.Role); err != nil {
 			return nil, err
 		}
 		out = append(out, d)

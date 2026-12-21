@@ -8,6 +8,8 @@ import {
   useDepartments,
   useMembers,
   useRemoveFromDepartment,
+  useSetDepartmentRole,
+  type DeptRole,
   useUpdateDepartment,
   type Department,
 } from "../../lib/workspaceAdmin";
@@ -29,6 +31,7 @@ export function AdminDepartmentsPage() {
   const assign = useAssignToDepartment(wsId);
   const unassign = useRemoveFromDepartment(wsId);
   const del = useDeleteDepartment(wsId);
+  const setRole = useSetDepartmentRole(wsId);
   const { ask, modal } = usePrompt();
   const { confirm, dialog } = useConfirm();
 
@@ -53,7 +56,9 @@ export function AdminDepartmentsPage() {
   }, [depts]);
 
   const memberName = (uid: string) => members?.find((m) => m.user_id === uid)?.display_name ?? uid;
-  const peopleIn = (id: string) => (links ?? []).filter((l) => l.department_id === id).map((l) => l.user_id);
+  const linksIn = (id: string) => (links ?? []).filter((l) => l.department_id === id);
+  const peopleIn = (id: string) => linksIn(id).map((l) => l.user_id);
+  const headOf = (id: string) => linksIn(id).filter((l) => l.role === "HEAD").map((l) => memberName(l.user_id)).join(", ");
   const hasChildren = (id: string) => (depts ?? []).some((d) => d.parent_id === id);
   const onErr = { onError: (e: unknown) => setErr(errMsg(e)), onSuccess: () => setErr(undefined) };
 
@@ -61,7 +66,7 @@ export function AdminDepartmentsPage() {
     <div>
       {modal}
       {dialog}
-      <PageHeader title="Phòng ban" description="Cây tổ chức: tạo, đổi tên, chuyển cấp, gán người vào phòng ban" />
+      <PageHeader title="Phòng ban" description="Cây tổ chức. Đơn từ của nhân viên tự chuyển tới trưởng, phó phòng; phòng không có thì lên phòng cấp trên, cuối cùng là quản trị viên." />
 
       <form
         className="mb-5 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:flex-wrap sm:items-end sm:gap-2"
@@ -107,6 +112,7 @@ export function AdminDepartmentsPage() {
                     <span className={`text-slate-400 transition-transform motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`}>›</span>
                     <span className="truncate text-sm font-medium text-slate-800">{d.name}</span>
                     <span className="shrink-0 text-xs text-slate-400">{people.length} người</span>
+                    {headOf(d.id) && <span className="hidden truncate text-xs text-slate-500 sm:inline">· Trưởng phòng: {headOf(d.id)}</span>}
                   </button>
                   <div className="flex w-full flex-wrap items-center gap-1.5 sm:ml-auto sm:w-auto">
                     <Button
@@ -150,9 +156,19 @@ export function AdminDepartmentsPage() {
                   <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-3" style={{ paddingLeft: 24 + indent }}>
                     <div className="flex flex-wrap gap-1.5">
                       {people.length === 0 && <span className="text-xs text-slate-400">Chưa có ai trong phòng ban này.</span>}
-                      {people.map((uid) => (
+                      {linksIn(d.id).map(({ user_id: uid, role }) => (
                         <span key={uid} className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-slate-200 bg-white py-0.5 pl-3 pr-1 text-xs text-slate-700 md:min-h-0 md:pl-2.5">
                           {memberName(uid)}
+                          <select
+                            className="rounded border-0 bg-transparent py-0 pl-1 pr-5 text-xs text-slate-500 focus:ring-1"
+                            value={role}
+                            aria-label={`Vai trò của ${memberName(uid)} trong ${d.name}`}
+                            onChange={(e) => setRole.mutate({ deptId: d.id, userId: uid, role: e.target.value as DeptRole }, onErr)}
+                          >
+                            <option value="MEMBER">Nhân viên</option>
+                            <option value="DEPUTY">Phó phòng</option>
+                            <option value="HEAD">Trưởng phòng</option>
+                          </select>
                           <button
                             type="button"
                             className="touch-target flex items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 md:h-4 md:w-4 md:min-h-0 md:min-w-0"

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useActiveWorkspace } from "../../lib/activeWorkspace";
 import { useAuth } from "../../lib/auth";
 import { useInvitationAction, useInvitations, useMemberAction, useMyRole } from "../../lib/admin";
-import { useChangeRole, useInviteMember, useMembers, useRemoveMember, type Member, type Role } from "../../lib/workspaceAdmin";
+import { useChangeRole, useInviteMember, useMembers, useRemoveMember, useSetHR, type Member, type Role } from "../../lib/workspaceAdmin";
 import {
   Badge,
   Button,
@@ -106,6 +106,7 @@ function MemberTable() {
   const myRole = useMyRole();
   const { data: members, isLoading, error } = useMembers(wsId);
   const changeRole = useChangeRole(wsId);
+  const setHR = useSetHR(wsId);
   const remove = useRemoveMember(wsId);
   const action = useMemberAction(wsId);
   const { confirm, dialog } = useConfirm();
@@ -193,6 +194,16 @@ function MemberTable() {
                         <option key={r} value={r}>{roleLabel[r]}</option>
                       ))}
                     </select>
+                    <label className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-600" title="Xem và duyệt chấm công, đơn nghỉ của cả công ty. Không có quyền cài đặt.">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300"
+                        checked={m.is_hr}
+                        disabled={!manage || m.status !== "active"}
+                        onChange={(e) => setHR.mutate({ userId: m.user_id, isHR: e.target.checked }, onErr)}
+                      />
+                      Nhân sự
+                    </label>
                   </td>
                   <td className={tdCls} data-label="Trạng thái">{statusBadge(m.status)}</td>
                   <td className={`${tdCls} text-xs text-slate-500`} data-label="Tham gia">{m.joined_at ? new Date(m.joined_at).toLocaleDateString("vi-VN") : "—"}</td>

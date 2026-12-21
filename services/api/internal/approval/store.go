@@ -24,7 +24,7 @@ func newStore(db *pgxpool.Pool) *store {
 
 func (s *store) definitions(ctx context.Context, tenantID string) ([]Definition, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at
+		SELECT id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at, steps, kind
 		FROM approval_definitions
 		WHERE tenant_id = $1 AND active = true
 		ORDER BY group_name, name
@@ -36,33 +36,53 @@ func (s *store) definitions(ctx context.Context, tenantID string) ([]Definition,
 
 	out := make([]Definition, 0)
 	for rows.Next() {
-		var d Definition
-		var schemaBytes []byte
-		if err := rows.Scan(&d.ID, &d.TenantID, &d.Name, &d.Description, &d.Icon, &d.GroupName, &schemaBytes, &d.ApproverType, &d.ApproverIDs, &d.Active, &d.CreatedAt, &d.UpdatedAt); err != nil {
+		d, err := scanDef(rows)
+		if err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal(schemaBytes, &d.FormSchema)
 		out = append(out, d)
 	}
 	return out, rows.Err()
 }
 
 func (s *store) definitionByID(ctx context.Context, tenantID, id string) (Definition, error) {
-	var d Definition
-	var schemaBytes []byte
-	err := s.db.QueryRow(ctx, `
-		SELECT id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at
+	d, err := scanDef(s.db.QueryRow(ctx, `
+		SELECT id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at, steps, kind
 		FROM approval_definitions
 		WHERE tenant_id = $1 AND id = $2
-	`, tenantID, id).Scan(&d.ID, &d.TenantID, &d.Name, &d.Description, &d.Icon, &d.GroupName, &schemaBytes, &d.ApproverType, &d.ApproverIDs, &d.Active, &d.CreatedAt, &d.UpdatedAt)
+	`, tenantID, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Definition{}, apperr.NotFound
 	}
+	return d, err
+}
+
+func scanDef(row pgx.Row) (Definition, error) {
+	var d Definition
+	var schema, steps []byte
+	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.Description, &d.Icon, &d.GroupName, &schema, &d.ApproverType, &d.ApproverIDs, &d.Active, &d.CreatedAt, &d.UpdatedAt, &steps, &d.Kind)
 	if err != nil {
 		return Definition{}, err
 	}
-	_ = json.Unmarshal(schemaBytes, &d.FormSchema)
+	_ = json.Unmarshal(schema, &d.FormSchema)
+	_ = json.Unmarshal(steps, &d.Steps)
+	if d.Steps == nil {
+		d.Steps = []Step{}
+	}
 	return d, nil
+}
+
+func (s *store) updateDefinition(ctx context.Context, d Definition) error {
+	schema, _ := json.Marshal(d.FormSchema)
+	steps, _ := json.Marshal(d.Steps)
+	tag, err := s.db.Exec(ctx, `
+		UPDATE approval_definitions SET name=$3, description=$4, icon=$5, group_name=$6, form_schema=$7,
+		       steps=$8, kind=$9, active=$10, updated_at=now()
+		WHERE id=$1 AND tenant_id=$2`, d.ID, d.TenantID, d.Name, d.Description, d.Icon, d.GroupName, schema, steps, d.Kind, d.Active)
+	if err == nil && tag.RowsAffected() == 0 {
+		return apperr.NotFound
+	}
+	return err
 }
 
 func (s *store) insertDefinition(ctx context.Context, d Definition) error {
@@ -70,10 +90,14 @@ func (s *store) insertDefinition(ctx context.Context, d Definition) error {
 	if err != nil {
 		schemaBytes = []byte("[]")
 	}
+	steps, _ := json.Marshal(d.Steps)
+	if d.ApproverIDs == nil {
+		d.ApproverIDs = []string{}
+	}
 	_, err = s.db.Exec(ctx, `
-		INSERT INTO approval_definitions (id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-	`, d.ID, d.TenantID, d.Name, d.Description, d.Icon, d.GroupName, schemaBytes, d.ApproverType, d.ApproverIDs, d.Active, d.CreatedAt, d.UpdatedAt)
+		INSERT INTO approval_definitions (id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at, steps, kind)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`, d.ID, d.TenantID, d.Name, d.Description, d.Icon, d.GroupName, schemaBytes, d.ApproverType, d.ApproverIDs, d.Active, d.CreatedAt, d.UpdatedAt, steps, d.Kind)
 	return err
 }
 
@@ -92,6 +116,7 @@ func (s *store) seedDefaultsIfEmpty(ctx context.Context, tenantID string) error 
 			ID:           id.New(),
 			TenantID:     tenantID,
 			Name:         "Xin nghỉ phép",
+			Kind:         "leave",
 			Description:  "Đề xuất nghỉ phép năm, nghỉ ốm hoặc việc riêng",
 			Icon:         "calendar",
 			GroupName:    "Nghỉ phép",
@@ -161,6 +186,7 @@ func (s *store) seedDefaultsIfEmpty(ctx context.Context, tenantID string) error 
 	}
 
 	for _, d := range defaults {
+		d.Steps = []Step{{Type: "manager"}}
 		if err := s.insertDefinition(ctx, d); err != nil {
 			return err
 		}
@@ -174,24 +200,25 @@ func (s *store) insertRequest(ctx context.Context, r Request) error {
 		dataBytes = []byte("{}")
 	}
 	_, err = s.db.Exec(ctx, `
-		INSERT INTO approval_requests (id, tenant_id, definition_id, applicant_id, title, form_data, status, current_step, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-	`, r.ID, r.TenantID, r.DefinitionID, r.ApplicantID, r.Title, dataBytes, r.Status, r.CurrentStep, r.CreatedAt, r.UpdatedAt)
+		INSERT INTO approval_requests (id, tenant_id, definition_id, applicant_id, title, form_data, status, current_step, created_at, updated_at, step_approvers)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+	`, r.ID, r.TenantID, r.DefinitionID, r.ApplicantID, r.Title, dataBytes, r.Status, r.CurrentStep, r.CreatedAt, r.UpdatedAt, stepsJSON(r.StepApprovers))
 	return err
 }
 
 func (s *store) requestByID(ctx context.Context, tenantID, id string) (Request, error) {
 	var r Request
-	var dataBytes []byte
+	var dataBytes, stepBytes []byte
 	err := s.db.QueryRow(ctx, `
 		SELECT req.id, req.tenant_id, req.definition_id, def.name, req.applicant_id, COALESCE(u.display_name, req.applicant_id),
-		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at
+		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at, req.step_approvers
 		FROM approval_requests req
 		JOIN approval_definitions def ON def.id = req.definition_id
 		JOIN users u ON u.id = req.applicant_id
 		WHERE req.tenant_id = $1 AND req.id = $2
 	`, tenantID, id).Scan(&r.ID, &r.TenantID, &r.DefinitionID, &r.DefinitionName, &r.ApplicantID, &r.ApplicantName,
-		&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt)
+		&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt, &stepBytes)
+	_ = json.Unmarshal(stepBytes, &r.StepApprovers)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Request{}, apperr.NotFound
 	}
@@ -210,7 +237,7 @@ func (s *store) requestByID(ctx context.Context, tenantID, id string) (Request, 
 func (s *store) requests(ctx context.Context, tenantID, applicantID string, status string, tab string, isAdmin bool) ([]Request, error) {
 	query := `
 		SELECT req.id, req.tenant_id, req.definition_id, def.name, req.applicant_id, COALESCE(u.display_name, req.applicant_id),
-		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at
+		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at, req.step_approvers
 		FROM approval_requests req
 		JOIN approval_definitions def ON def.id = req.definition_id
 		JOIN users u ON u.id = req.applicant_id
@@ -221,14 +248,14 @@ func (s *store) requests(ctx context.Context, tenantID, applicantID string, stat
 	if tab == "mine" {
 		args = append(args, applicantID)
 		query += ` AND req.applicant_id = $` + strconv.Itoa(len(args))
-	} else if tab == "pending" {
-		// Pending requests where user can act
-		query += ` AND req.status = 'pending'`
-		if !isAdmin {
-			args = append(args, applicantID)
-			// Only requests the user is a designated approver of (admins see all, handled above)
-			query += ` AND $` + strconv.Itoa(len(args)) + ` = ANY(def.approver_ids)`
-		}
+	} else if tab == "pending" || tab == "to_review" {
+		// Waiting at a step where the user (or someone they stand in for today) decides.
+		args = append(args, applicantID)
+		n := strconv.Itoa(len(args))
+		query += ` AND req.status = 'pending' AND (req.step_approvers->(req.current_step-1) ? $` + n + `
+			OR EXISTS (SELECT 1 FROM approval_delegations dl WHERE dl.tenant_id = req.tenant_id AND dl.delegate_id = $` + n + `
+			           AND (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN dl.from_date AND dl.to_date
+			           AND req.step_approvers->(req.current_step-1) ? dl.user_id))`
 	} else if !isAdmin {
 		// Normal members in all view only see their own
 		args = append(args, applicantID)
@@ -251,11 +278,12 @@ func (s *store) requests(ctx context.Context, tenantID, applicantID string, stat
 	out := make([]Request, 0)
 	for rows.Next() {
 		var r Request
-		var dataBytes []byte
+		var dataBytes, stepBytes []byte
 		if err := rows.Scan(&r.ID, &r.TenantID, &r.DefinitionID, &r.DefinitionName, &r.ApplicantID, &r.ApplicantName,
-			&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt, &stepBytes); err != nil {
 			return nil, err
 		}
+		_ = json.Unmarshal(stepBytes, &r.StepApprovers)
 		_ = json.Unmarshal(dataBytes, &r.FormData)
 		out = append(out, r)
 	}
@@ -268,6 +296,55 @@ func (s *store) insertTimeline(ctx context.Context, item TimelineItem) error {
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`, item.ID, item.TenantID, item.RequestID, item.ActorID, item.Action, item.Comment, item.CreatedAt)
 	return err
+}
+
+// advance moves a pending request from step cur to cur+1, exactly once.
+func (s *store) advance(ctx context.Context, tenantID, id string, cur int) (bool, error) {
+	tag, err := s.db.Exec(ctx, `
+		UPDATE approval_requests SET current_step = current_step + 1, updated_at = now()
+		WHERE id = $1 AND tenant_id = $2 AND status = 'pending' AND current_step = $3`, id, tenantID, cur)
+	return err == nil && tag.RowsAffected() == 1, err
+}
+
+// delegators returns whose approvals userID may decide today.
+func (s *store) delegators(ctx context.Context, tenantID, userID string) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT user_id FROM approval_delegations
+		WHERE tenant_id = $1 AND delegate_id = $2 AND (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN from_date AND to_date`, tenantID, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (s *store) delegations(ctx context.Context, tenantID, userID string) ([]Delegation, error) {
+	rows, err := s.db.Query(ctx, `SELECT id, user_id, delegate_id, from_date::text, to_date::text FROM approval_delegations
+		WHERE tenant_id = $1 AND (user_id = $2 OR delegate_id = $2) AND to_date >= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date ORDER BY from_date`, tenantID, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Delegation])
+}
+
+func (s *store) insertDelegation(ctx context.Context, tenantID string, d Delegation) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO approval_delegations (id, tenant_id, user_id, delegate_id, from_date, to_date)
+		VALUES ($1, $2, $3, $4, $5, $6)`, d.ID, tenantID, d.UserID, d.DelegateID, d.FromDate, d.ToDate)
+	return err
+}
+
+func (s *store) deleteDelegation(ctx context.Context, tenantID, userID, id string) error {
+	tag, err := s.db.Exec(ctx, `DELETE FROM approval_delegations WHERE id = $1 AND tenant_id = $2 AND user_id = $3`, id, tenantID, userID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return apperr.NotFound
+	}
+	return err
+}
+
+func stepsJSON(v [][]string) []byte {
+	if v == nil {
+		v = [][]string{}
+	}
+	b, _ := json.Marshal(v)
+	return b
 }
 
 func (s *store) transitionFromPending(ctx context.Context, tenantID, id, status string) (bool, error) {

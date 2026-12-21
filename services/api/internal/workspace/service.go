@@ -279,6 +279,29 @@ func (s *Service) RemoveUserFromDepartment(ctx context.Context, deptID, userID s
 	return nil
 }
 
+// SetDepartmentRole makes a member head, deputy or plain member of a department.
+func (s *Service) SetDepartmentRole(ctx context.Context, deptID, userID, role string) error {
+	switch role {
+	case "HEAD", "DEPUTY", "MEMBER":
+	default:
+		return apperr.Validation.WithFields(map[string]any{"role": "HEAD|DEPUTY|MEMBER"})
+	}
+	if err := s.store.setDepartmentRole(ctx, reqctx.TenantID(ctx), deptID, userID, role); err != nil {
+		return err
+	}
+	s.audit.Record(ctx, "department.role_changed", "department", deptID, map[string]any{"user_id": userID, "role": role})
+	return nil
+}
+
+// SetHR turns the HR flag on or off. HR opens attendance and leave for the whole company.
+func (s *Service) SetHR(ctx context.Context, userID string, on bool) error {
+	if err := s.store.setHR(ctx, reqctx.TenantID(ctx), userID, on); err != nil {
+		return err
+	}
+	s.audit.Record(ctx, "membership.hr_changed", "user", userID, map[string]any{"is_hr": on})
+	return nil
+}
+
 func (s *Service) ListDepartmentMembers(ctx context.Context) ([]DepartmentMember, error) {
 	return s.store.listDepartmentMembers(ctx, reqctx.TenantID(ctx))
 }

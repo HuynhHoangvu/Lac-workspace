@@ -19,6 +19,11 @@ import {
   type FormField,
 } from "../lib/approval";
 import { useAuth } from "../lib/auth";
+import { useMyAccess } from "../lib/admin";
+import { useActiveWorkspace } from "../lib/activeWorkspace";
+import { useMembers } from "../lib/workspaceAdmin";
+import { TemplateEditor } from "../components/approval/TemplateEditor";
+import { DelegationDialog } from "../components/approval/DelegationDialog";
 
 type TabType = "to_review" | "mine" | "templates" | "all";
 
@@ -32,6 +37,9 @@ export function ApprovalPage() {
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedDefId, setSelectedDefId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ApprovalDefinition | "new" | null>(null);
+  const [delegating, setDelegating] = useState(false);
+  const { admin } = useMyAccess();
 
   // Queries
   const { data: rawDefs, isLoading: defsLoading } = useApprovalDefinitions();
@@ -109,6 +117,13 @@ export function ApprovalPage() {
             <div className="w-full sm:w-auto sm:shrink-0">
               <button
                 type="button"
+                onClick={() => setDelegating(true)}
+                className="touch-target-row mb-2 inline-flex w-full items-center justify-center rounded-full border border-white/30 px-5 py-2.5 text-xs font-semibold text-white hover:bg-white/10 sm:mb-0 sm:mr-2 sm:w-auto md:min-h-0"
+              >
+                Nhờ duyệt thay
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   if (definitions.length > 0 && !selectedDefId) {
                     setSelectedDefId(definitions[0].id);
@@ -179,7 +194,7 @@ export function ApprovalPage() {
               <span>Mẫu quy trình</span>
             </button>
 
-            <button
+            {admin && <button
               type="button"
               onClick={() => {
                 setTab("all");
@@ -192,7 +207,7 @@ export function ApprovalPage() {
               }`}
             >
               <span>Tất cả</span>
-            </button>
+            </button>}
           </div>
 
           {/* Search box */}
@@ -298,7 +313,7 @@ export function ApprovalPage() {
                     <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
                       <StatusBadge status={r.status} />
 
-                      {tab === "to_review" && r.status === "pending" && (
+                      {tab === "to_review" && r.can_act && (
                         <div
                           className="flex items-center gap-1.5"
                           onClick={(e) => e.stopPropagation()}
@@ -328,6 +343,15 @@ export function ApprovalPage() {
         ) : (
           /* Tab 3: Templates Grid */
           <div className="mt-4">
+            {admin && (
+              <button
+                type="button"
+                onClick={() => setEditing("new")}
+                className="touch-target-row mb-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:border-black sm:w-auto md:min-h-0"
+              >
+                <IconPlus className="h-4 w-4" /> Tạo mẫu đơn
+              </button>
+            )}
             {defsLoading ? (
               <div className="flex h-48 items-center justify-center rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-400">
                 Đang tải danh sách mẫu quy trình...
@@ -348,8 +372,19 @@ export function ApprovalPage() {
                         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-800 group-hover:bg-black group-hover:text-white transition-colors">
                           <IconApproval className="h-5 w-5" />
                         </span>
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-medium text-slate-600">
-                          {def.group_name}
+                        <span className="flex items-center gap-1.5">
+                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-medium text-slate-600">
+                            {def.group_name}
+                          </span>
+                          {admin && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setEditing(def); }}
+                              className="touch-target rounded-full px-2 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-black md:min-h-0"
+                            >
+                              Sửa
+                            </button>
+                          )}
                         </span>
                       </div>
                       <h3 className="mt-3 text-sm font-semibold text-slate-900 group-hover:text-black">
@@ -390,12 +425,16 @@ export function ApprovalPage() {
         />
       )}
 
+      {editing && <TemplateEditor template={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {delegating && <DelegationDialog onClose={() => setDelegating(false)} />}
+
       {/* Modal: Request Detail & Timeline */}
       {selectedRequestId && (
         <RequestDetailModal
           request={activeRequest}
           isLoading={activeReqLoading}
           currentUserId={me?.id}
+          definition={definitions.find((d) => d.id === activeRequest?.definition_id)}
           onClose={() => setSelectedRequestId(null)}
           onAction={handleAction}
         />
@@ -652,17 +691,49 @@ function FormFieldRenderer({
   );
 }
 
+/** Who decides each step, and where the request stands now. */
+function StepProgress({ request }: { request: ApprovalRequest }) {
+  const wsId = useActiveWorkspace((s) => s.id) ?? "";
+  const { data: members } = useMembers(wsId);
+  const steps = request.step_approvers ?? [];
+  if (!steps.length) return null;
+  const nameOf = (id: string) => members?.find((m) => m.user_id === id)?.display_name ?? "…";
+  return (
+    <div>
+      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Các bước duyệt</h3>
+      <ol className="space-y-1.5">
+        {steps.map((people, i) => {
+          const n = i + 1;
+          const done = request.status === "approved" || n < request.current_step;
+          const now = request.status === "pending" && n === request.current_step;
+          return (
+            <li key={i} className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs ${now ? "bg-amber-50 text-amber-900" : "bg-slate-50 text-slate-600"}`}>
+              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${done ? "bg-emerald-600 text-white" : now ? "bg-amber-500 text-white" : "bg-slate-200 text-slate-600"}`}>
+                {done ? "✓" : n}
+              </span>
+              <span className="min-w-0 truncate">{people.map(nameOf).join(", ")}</span>
+              {now && <span className="ml-auto shrink-0 font-semibold">Đang chờ</span>}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 // Modal: Request Detail & Timeline
 function RequestDetailModal({
   request,
   isLoading,
   currentUserId,
+  definition,
   onClose,
   onAction,
 }: {
   request?: ApprovalRequest;
   isLoading: boolean;
   currentUserId?: string;
+  definition?: ApprovalDefinition;
   onClose: () => void;
   onAction: (id: string, action: "approve" | "reject" | "cancel", comment?: string) => void;
 }) {
@@ -718,7 +789,7 @@ function RequestDetailModal({
               )}
             </div>
 
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+            {request.can_act && <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
               <button
                 type="button"
                 onClick={() => onAction(request.id, "reject", comment)}
@@ -733,7 +804,7 @@ function RequestDetailModal({
               >
                 Phê duyệt
               </button>
-            </div>
+            </div>}
           </div>
         ) : undefined
       }
@@ -748,8 +819,8 @@ function RequestDetailModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-slate-50 p-4 border border-slate-100">
               {Object.entries(request.form_data).map(([k, v]) => (
                 <div key={k} className="p-2">
-                  <p className="text-[11px] font-medium text-slate-400 capitalize">
-                    {k.replace(/_/g, " ")}
+                  <p className="text-[11px] font-medium text-slate-400">
+                    {definition?.form_schema.find((f) => f.id === k)?.label ?? k.replace(/_/g, " ")}
                   </p>
                   <p className="mt-0.5 text-xs font-semibold text-slate-800 break-words">
                     {String(v ?? "—")}
@@ -761,6 +832,8 @@ function RequestDetailModal({
             <p className="text-xs text-slate-400 italic">Không có dữ liệu bổ sung</p>
           )}
         </div>
+
+        <StepProgress request={request} />
 
         {/* Timeline */}
         <div>

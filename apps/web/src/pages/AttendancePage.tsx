@@ -3,6 +3,8 @@ import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { Drawer } from "vaul";
 import { toast } from "sonner";
 import { ApiError } from "../lib/api";
+import { useMyAccess } from "../lib/admin";
+import { PendingRow } from "../components/attendance/PendingRow";
 import {
   getFix,
   monthKey,
@@ -12,6 +14,7 @@ import {
   useRecords,
   useReport,
   useToday,
+  usePending,
   type AttendanceRecord,
   type Fix,
 } from "../lib/attendance";
@@ -74,7 +77,8 @@ export function AttendancePage() {
   const now = useNow();
   const { data: today, isLoading } = useToday();
   const clock = useClock();
-  const [tab, setTab] = useState<"today" | "month">("today");
+  const [tab, setTab] = useState<"today" | "month" | "review">("today");
+  const { reviewer } = useMyAccess();
   const [phase, setPhase] = useState<Phase>("idle");
   const [pendingFix, setPendingFix] = useState<{ kind: "in" | "out"; fix: Fix } | null>(null);
 
@@ -192,17 +196,17 @@ export function AttendancePage() {
 
           {/* Tabs */}
           <div className="mt-8 flex rounded-full border border-slate-200 p-1 text-sm">
-            {(["today", "month"] as const).map((t) => (
+            {(reviewer ? (["today", "month", "review"] as const) : (["today", "month"] as const)).map((t) => (
               <button key={t} type="button" onClick={() => setTab(t)} className="touch-target-row relative flex-1 rounded-full py-1.5 font-medium md:min-h-0">
                 {tab === t && <motion.span layoutId="att-tab" className="absolute inset-0 rounded-full bg-black" transition={{ type: "spring", stiffness: 500, damping: 36 }} />}
-                <span className={`relative ${tab === t ? "text-white" : "text-slate-600"}`}>{t === "today" ? "Hôm nay" : "Tháng này"}</span>
+                <span className={`relative ${tab === t ? "text-white" : "text-slate-600"}`}>{t === "today" ? "Hôm nay" : t === "month" ? "Tháng này" : "Cần duyệt"}</span>
               </button>
             ))}
           </div>
 
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="mt-4">
-              {tab === "today" ? <TodayList records={records} loading={isLoading} /> : <MonthView />}
+              {tab === "today" ? <TodayList records={records} loading={isLoading} /> : tab === "month" ? <MonthView /> : <ReviewList />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -241,6 +245,19 @@ function TodayList({ records, loading }: { records: AttendanceRecord[]; loading:
     <ul className="divide-y divide-slate-100">
       {records.map((r) => (
         <RecordRow key={r.id} r={r} />
+      ))}
+    </ul>
+  );
+}
+
+function ReviewList() {
+  const { data, isLoading } = usePending();
+  if (isLoading) return <p className="py-8 text-center text-sm text-slate-400">Đang tải…</p>;
+  if (!data?.length) return <p className="py-8 text-center text-sm text-slate-400">Không có lần chấm công nào chờ bạn duyệt.</p>;
+  return (
+    <ul className="divide-y divide-slate-100">
+      {data.map((r) => (
+        <PendingRow key={r.id} r={r} />
       ))}
     </ul>
   );

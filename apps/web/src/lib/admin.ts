@@ -18,6 +18,17 @@ export function useMyRole(): Role | undefined {
   return data?.find((w) => w.id === id)?.my_role;
 }
 
+/** What the caller oversees: admins and HR the whole company, heads their departments. */
+export function useMyAccess() {
+  const id = useActiveWorkspace((s) => s.id);
+  const { data } = useWorkspaces();
+  const w = data?.find((x) => x.id === id);
+  const admin = isAdminRole(w?.my_role);
+  const hr = !!w?.is_hr;
+  const leads = w?.leads ?? [];
+  return { admin, hr, leads, reviewer: admin || hr || leads.length > 0 };
+}
+
 export const isAdminRole = (r?: Role) => r === "OWNER" || r === "ADMIN";
 
 // ── types ──────────────────────────────────────────────────────────────────

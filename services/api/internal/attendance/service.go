@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // runtime image may lack /usr/share/zoneinfo
@@ -17,6 +18,7 @@ import (
 
 	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/id"
+	"github.com/lark-platform/api/shared/orgtree"
 	"github.com/lark-platform/api/shared/pglock"
 	"github.com/lark-platform/api/shared/reqctx"
 )
@@ -48,6 +50,39 @@ const (
 func (s *Service) isAdmin(ctx context.Context) bool {
 	t, _ := reqctx.TenantFrom(ctx)
 	return t.Role == "OWNER" || t.Role == "ADMIN"
+}
+
+// scope says whose attendance the caller may review: everyone (admin, HR), the people of the
+// departments they lead, or nobody (nil, false).
+func (s *Service) scope(ctx context.Context) (all bool, people []string, err error) {
+	if s.isAdmin(ctx) {
+		return true, nil, nil
+	}
+	tid, uid := reqctx.TenantID(ctx), reqctx.UserID(ctx)
+	if hr, err := orgtree.IsHR(ctx, s.pool, tid, uid); err != nil || hr {
+		return hr, nil, err
+	}
+	people, err = orgtree.ManagedUsers(ctx, s.pool, tid, uid)
+	return false, people, err
+}
+
+// mayReview: the record is someone else's and the caller oversees them.
+func (s *Service) mayReview(ctx context.Context, userID string) bool {
+	if userID == reqctx.UserID(ctx) {
+		return false
+	}
+	all, people, err := s.scope(ctx)
+	return err == nil && (all || slices.Contains(people, userID))
+}
+
+func keep[T any](list []T, people []string, user func(T) string) []T {
+	out := list[:0]
+	for _, v := range list {
+		if slices.Contains(people, user(v)) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func (s *Service) dayBounds(t time.Time) (time.Time, time.Time) {
@@ -188,7 +223,14 @@ func (s *Service) Clock(ctx context.Context, in ClockInput) (Record, error) {
 		return Record{}, wrap(err)
 	}
 	if rec.Status == "pending" && s.notify != nil {
-		if mgrs, err := s.store.managers(ctx, tid); err == nil {
+		mgrs, err := orgtree.ManagersOf(ctx, s.pool, tid, uid)
+		if hr, e := orgtree.HRUsers(ctx, s.pool, tid); e == nil {
+			mgrs = append(mgrs, hr...)
+		}
+		if err != nil || len(mgrs) == 0 {
+			mgrs, err = s.store.managers(ctx, tid)
+		}
+		if err == nil {
 			_ = s.notify.Notify(ctx, tid, mgrs, "att-pending:"+rec.ID, "attendance.pending",
 				"Chấm công ngoài khu vực", rec.Reason, rec.ID, map[string]any{"record_id": rec.ID, "user_id": uid})
 		}
@@ -228,7 +270,7 @@ func (s *Service) Records(ctx context.Context, month string) ([]Record, error) {
 }
 
 func (s *Service) RecordsForUser(ctx context.Context, targetUserID, month string) ([]Record, error) {
-	if !s.isAdmin(ctx) && targetUserID != reqctx.UserID(ctx) {
+	if targetUserID != reqctx.UserID(ctx) && !s.mayReview(ctx, targetUserID) {
 		return nil, apperr.Forbidden
 	}
 	from, to, err := s.monthBounds(month)
@@ -240,7 +282,11 @@ func (s *Service) RecordsForUser(ctx context.Context, targetUserID, month string
 }
 
 func (s *Service) AdminSummary(ctx context.Context, month string) ([]EmployeeSummary, error) {
-	if !s.isAdmin(ctx) {
+	all, people, err := s.scope(ctx)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	if !all && len(people) == 0 {
 		return nil, apperr.Forbidden
 	}
 	from, to, err := s.monthBounds(month)
@@ -248,6 +294,9 @@ func (s *Service) AdminSummary(ctx context.Context, month string) ([]EmployeeSum
 		return nil, err
 	}
 	res, err := s.store.employeeSummaries(ctx, reqctx.TenantID(ctx), from, to)
+	if !all {
+		res = keep(res, people, func(e EmployeeSummary) string { return e.UserID })
+	}
 	return res, wrap(err)
 }
 
@@ -304,17 +353,22 @@ func (s *Service) Report(ctx context.Context, month string) (Report, error) {
 // ── review (admin) ─────────────────────────────────────────────────────────
 
 func (s *Service) Pending(ctx context.Context) ([]Record, error) {
-	if !s.isAdmin(ctx) {
+	all, people, err := s.scope(ctx)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	if !all && len(people) == 0 {
 		return nil, apperr.Forbidden
 	}
 	recs, err := s.store.pending(ctx, reqctx.TenantID(ctx))
+	if !all {
+		people = slices.DeleteFunc(people, func(u string) bool { return u == reqctx.UserID(ctx) })
+		recs = keep(recs, people, func(r Record) string { return r.UserID })
+	}
 	return recs, wrap(err)
 }
 
 func (s *Service) Review(ctx context.Context, recordID, decision, note string) (Record, error) {
-	if !s.isAdmin(ctx) {
-		return Record{}, apperr.Forbidden
-	}
 	status := map[string]string{"approve": "approved", "reject": "rejected"}[decision]
 	if status == "" {
 		return Record{}, apperr.Validation.WithFields(map[string]any{"decision": "approve|reject"})
@@ -323,6 +377,9 @@ func (s *Service) Review(ctx context.Context, recordID, decision, note string) (
 	rec, err := s.store.byID(ctx, tid, recordID)
 	if err != nil {
 		return Record{}, wrap(err)
+	}
+	if !s.mayReview(ctx, rec.UserID) {
+		return Record{}, apperr.Forbidden
 	}
 	if err := s.store.review(ctx, tid, recordID, reqctx.UserID(ctx), status, strings.TrimSpace(note)); err != nil {
 		return Record{}, wrap(err)

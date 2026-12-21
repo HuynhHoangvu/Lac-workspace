@@ -11,6 +11,13 @@ export type FormField = {
   options?: string[];
 };
 
+/** One level of a template. manager = the sender's head; when = only from this amount. */
+export type ApprovalStep = {
+  type: "manager" | "hr" | "admin" | "users";
+  user_ids?: string[];
+  when?: { field: string; min: number };
+};
+
 export type ApprovalDefinition = {
   id: string;
   name: string;
@@ -18,6 +25,8 @@ export type ApprovalDefinition = {
   icon: string;
   group_name: string;
   form_schema: FormField[];
+  steps: ApprovalStep[];
+  kind: "" | "leave";
   approver_type: "admin" | "manager" | "specific_users";
   approver_ids: string[];
   active: boolean;
@@ -47,6 +56,8 @@ export type ApprovalRequest = {
   form_data: Record<string, unknown>;
   status: "pending" | "approved" | "rejected" | "cancelled";
   current_step: number;
+  step_approvers: string[][];
+  can_act: boolean;
   created_at: string;
   updated_at: string;
   timeline?: TimelineItem[];
@@ -118,5 +129,51 @@ export function useApprovalAction() {
       qc.invalidateQueries({ queryKey: ["approval", ws, "requests"] });
       qc.invalidateQueries({ queryKey: ["approval", ws, "request", vars.id] });
     },
+  });
+}
+
+export type TemplateInput = {
+  name: string;
+  description: string;
+  group_name: string;
+  kind: "" | "leave";
+  form_schema: FormField[];
+  steps: ApprovalStep[];
+  active?: boolean;
+};
+
+export function useSaveTemplate() {
+  const ws = useWs();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: TemplateInput & { id?: string }) =>
+      api<ApprovalDefinition>(id ? `/approval/definitions/${id}` : "/approval/definitions", {
+        method: id ? "PATCH" : "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["approval", ws, "definitions"] }),
+  });
+}
+
+export type Delegation = { id: string; user_id: string; delegate_id: string; from_date: string; to_date: string };
+
+export function useDelegations() {
+  const ws = useWs();
+  return useQuery({
+    queryKey: ["approval", ws, "delegations"],
+    queryFn: async () => (await api<Delegation[]>("/approval/delegations")) ?? [],
+    enabled: !!ws,
+  });
+}
+
+export function useSaveDelegation() {
+  const ws = useWs();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id?: string; delegate_id?: string; from_date?: string; to_date?: string }) =>
+      v.id
+        ? api(`/approval/delegations/${v.id}`, { method: "DELETE" })
+        : api<Delegation>("/approval/delegations", { method: "POST", body: JSON.stringify(v) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["approval", ws, "delegations"] }),
   });
 }

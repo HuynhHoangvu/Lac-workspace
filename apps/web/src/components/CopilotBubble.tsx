@@ -151,7 +151,7 @@ export function CopilotBubble() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h2 className="truncate text-sm font-semibold tracking-tight text-white">
-                      Trợ lý AI Lạc
+                      Trợ lý Lạc
                     </h2>
                     <span className="shrink-0 rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[9px] font-medium text-slate-200">
                       {statusLoading

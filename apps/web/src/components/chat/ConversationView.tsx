@@ -14,12 +14,22 @@ import {
 } from "../../lib/chat";
 import { uploadFile, useFile, formatFileSize, type FileRecord } from "../../lib/files";
 import { confirmDialog } from "../confirm";
-import { IconCheck, IconChevronLeft, IconEdit, IconFileText, IconMeetings, IconPaperclip, IconSend, IconTrash, IconUsers, IconX } from "../Icons";
+import { IconCheck, IconEye, IconHeart, IconHelp, IconStar, IconThumbUp, IconChevronLeft, IconEdit, IconFileText, IconMeetings, IconPaperclip, IconSend, IconTrash, IconUsers, IconX } from "../Icons";
 import { MembersDialog } from "./MembersDialog";
 
 export type Person = { user_id: string; display_name: string };
 
-const EMOJIS = ["👍", "❤️", "😄", "🎉", "👀", "✅"];
+// Work-style reactions, stored by key. Older messages may still carry an emoji.
+const REACTIONS = [
+  { key: "like", label: "Đồng ý", Icon: IconThumbUp },
+  { key: "seen", label: "Đã xem", Icon: IconEye },
+  { key: "done", label: "Đã xong", Icon: IconCheck },
+  { key: "thanks", label: "Cảm ơn", Icon: IconHeart },
+  { key: "great", label: "Tuyệt", Icon: IconStar },
+  { key: "question", label: "Cần hỏi lại", Icon: IconHelp },
+];
+const LEGACY: Record<string, string> = { "👍": "like", "👀": "seen", "✅": "done", "❤️": "thanks", "🎉": "great", "😄": "great" };
+const reactionOf = (k: string) => REACTIONS.find((r) => r.key === (LEGACY[k] ?? k));
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit" });
 
@@ -374,22 +384,25 @@ export function ConversationView({ conv, title, people, deptOf, meId, focusId, o
                         <button
                           key={emoji}
                           type="button"
-                          title={who.map(nameOf).join(", ")}
+                          title={`${reactionOf(emoji)?.label ?? emoji}: ${who.map(nameOf).join(", ")}`}
                           onClick={() => toggleReaction(m, emoji)}
                           className={`min-h-[28px] rounded-full border px-2 text-[11px] ${
                             who.includes(meId) ? "border-slate-900 bg-slate-100" : "border-slate-200 bg-white"
                           }`}
                         >
-                          {emoji} {who.length}
+                          {(() => {
+                            const r = reactionOf(emoji);
+                            return r ? <><r.Icon className="inline h-3.5 w-3.5 align-[-3px]" aria-label={r.label} /> {who.length}</> : <>{emoji} {who.length}</>;
+                          })()}
                         </button>
                       ))}
                     </div>
                   )}
                   {open && (
                     <div className="reveal mt-1 flex max-w-full flex-wrap items-center rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
-                      {EMOJIS.map((e) => (
-                        <button key={e} type="button" aria-label={`Thả ${e}`} onClick={() => toggleReaction(m, e)} className="h-11 w-10 rounded-lg text-base hover:bg-slate-100 md:h-8 md:w-8">
-                          {e}
+                      {REACTIONS.map(({ key, label, Icon }) => (
+                        <button key={key} type="button" aria-label={label} title={label} onClick={() => toggleReaction(m, key)} className="flex h-11 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-black md:h-8 md:w-8">
+                          <Icon className="h-4 w-4" />
                         </button>
                       ))}
                       <button

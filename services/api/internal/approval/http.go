@@ -13,6 +13,10 @@ type handler struct{ svc *Service }
 func (h *handler) routes(r chi.Router) {
 	r.Get("/definitions", h.definitions)
 	r.Post("/definitions", h.createDefinition)
+	r.Patch("/definitions/{id}", h.updateDefinition)
+	r.Get("/delegations", h.delegations)
+	r.Post("/delegations", h.createDelegation)
+	r.Delete("/delegations/{id}", h.deleteDelegation)
 	r.Get("/requests", h.requests)
 	r.Post("/requests", h.createRequest)
 	r.Get("/requests/{id}", h.requestByID)
@@ -93,4 +97,49 @@ func (h *handler) action(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OK(w, req)
+}
+
+func (h *handler) updateDefinition(w http.ResponseWriter, r *http.Request) {
+	var in CreateDefinitionInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	def, err := h.svc.UpdateDefinition(r.Context(), chi.URLParam(r, "id"), in)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, def)
+}
+
+func (h *handler) delegations(w http.ResponseWriter, r *http.Request) {
+	d, err := h.svc.Delegations(r.Context())
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, d)
+}
+
+func (h *handler) createDelegation(w http.ResponseWriter, r *http.Request) {
+	var in DelegationInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	d, err := h.svc.CreateDelegation(r.Context(), in)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.Created(w, d)
+}
+
+func (h *handler) deleteDelegation(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.DeleteDelegation(r.Context(), chi.URLParam(r, "id")); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
 }

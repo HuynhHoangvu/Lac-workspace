@@ -9,6 +9,8 @@ export type Workspace = {
   logo_url: string | null;
   status: string;
   my_role?: Role;
+  is_hr?: boolean;
+  leads?: string[]; // departments the caller heads or deputises
 };
 
 const key = ["workspaces"] as const;

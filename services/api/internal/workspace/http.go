@@ -54,10 +54,12 @@ type tenantDTO struct {
 	LogoURL *string `json:"logo_url"`
 	Status  string  `json:"status"`
 	MyRole  string  `json:"my_role,omitempty"`
+	IsHR    bool     `json:"is_hr"`
+	Leads   []string `json:"leads"`
 }
 
 func toTenantDTO(t Tenant) tenantDTO {
-	return tenantDTO{ID: t.ID, Name: t.Name, Slug: t.Slug, LogoURL: t.LogoURL, Status: t.Status, MyRole: t.MyRole}
+	return tenantDTO{ID: t.ID, Name: t.Name, Slug: t.Slug, LogoURL: t.LogoURL, Status: t.Status, MyRole: t.MyRole, IsHR: t.IsHR, Leads: t.Leads}
 }
 
 type memberDTO struct {
@@ -67,6 +69,7 @@ type memberDTO struct {
 	Role        string     `json:"role"`
 	Status      string     `json:"status"`
 	JoinedAt    *time.Time `json:"joined_at"`
+	IsHR        bool       `json:"is_hr"`
 }
 
 type deptDTO struct {
@@ -313,7 +316,7 @@ func (h *handler) listDepartmentMembers(w http.ResponseWriter, r *http.Request) 
 	}
 	out := make([]map[string]string, 0, len(ds))
 	for _, d := range ds {
-		out = append(out, map[string]string{"department_id": d.DepartmentID, "user_id": d.UserID})
+		out = append(out, map[string]string{"department_id": d.DepartmentID, "user_id": d.UserID, "role": d.Role})
 	}
 	httpx.OK(w, out)
 }
@@ -324,6 +327,44 @@ func (h *handler) removeDepartmentMember(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := h.svc.RemoveUserFromDepartment(r.Context(), chi.URLParam(r, "deptID"), chi.URLParam(r, "userID")); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
+}
+
+func (h *handler) setDepartmentRole(w http.ResponseWriter, r *http.Request) {
+	if err := h.can.Can(r.Context(), authz.DepartmentManage, authz.TenantScoped()); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	var in struct {
+		Role string `json:"role" validate:"required"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if err := h.svc.SetDepartmentRole(r.Context(), chi.URLParam(r, "deptID"), chi.URLParam(r, "userID"), in.Role); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
+}
+
+func (h *handler) setHR(w http.ResponseWriter, r *http.Request) {
+	if err := h.can.Can(r.Context(), authz.MemberManage, authz.TenantScoped()); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	var in struct {
+		IsHR bool `json:"is_hr"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if err := h.svc.SetHR(r.Context(), chi.URLParam(r, "userID"), in.IsHR); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
@@ -351,6 +392,8 @@ func (h *handler) routes(r chi.Router) {
 			tr.Get("/department-members", h.listDepartmentMembers)
 			tr.Post("/departments/{deptID}/members", h.assignDepartment)
 			tr.Delete("/departments/{deptID}/members/{userID}", h.removeDepartmentMember)
+			tr.Put("/departments/{deptID}/members/{userID}/role", h.setDepartmentRole)
+			tr.Put("/members/{userID}/hr", h.setHR)
 		})
 	})
 

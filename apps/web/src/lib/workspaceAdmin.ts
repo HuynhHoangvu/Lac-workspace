@@ -10,6 +10,7 @@ export type Member = {
   role: Role;
   status: string;
   joined_at: string | null;
+  is_hr: boolean;
 };
 
 export type Department = {
@@ -110,7 +111,35 @@ export function useAssignToDepartment(wsId: string) {
   });
 }
 
-export type DepartmentMember = { department_id: string; user_id: string };
+export type DeptRole = "HEAD" | "DEPUTY" | "MEMBER";
+export type DepartmentMember = { department_id: string; user_id: string; role: DeptRole };
+
+export function useSetDepartmentRole(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { deptId: string; userId: string; role: DeptRole }) =>
+      api(`/workspaces/${wsId}/departments/${input.deptId}/members/${input.userId}/role`, {
+        method: "PUT",
+        body: JSON.stringify({ role: input.role }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["department-members", wsId] });
+      qc.invalidateQueries({ queryKey: ["workspaces"] });
+    },
+  });
+}
+
+export function useSetHR(wsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { userId: string; isHR: boolean }) =>
+      api(`/workspaces/${wsId}/members/${input.userId}/hr`, { method: "PUT", body: JSON.stringify({ is_hr: input.isHR }) }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["members", wsId] });
+      qc.invalidateQueries({ queryKey: ["workspaces"] });
+    },
+  });
+}
 
 export function useDepartmentMembers(wsId: string) {
   return useQuery<DepartmentMember[]>({
