@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { Drawer } from "vaul";
 import { toast } from "sonner";
@@ -6,18 +6,22 @@ import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../lib/api";
 import { useMyAccess } from "../lib/admin";
 import { PendingRow } from "../components/attendance/PendingRow";
+import { AttendanceSetup, OfficeQrScreen } from "../components/attendance/AttendanceSetup";
+import { QrScanSheet, canScanQr } from "../components/attendance/QrScan";
+import { autoClockOn, setAutoClock } from "../lib/autoClock";
 import {
   getFix,
+  hhmm,
   monthKey,
   nearestZone,
   uploadPhoto,
   useClock,
-  useRecords,
   useReport,
   useToday,
   usePending,
   type AttendanceRecord,
   type Fix,
+  type SheetDay,
 } from "../lib/attendance";
 
 const fmtTime = (iso: string) =>
@@ -63,7 +67,12 @@ function RecordRow({ r }: { r: AttendanceRecord }) {
           <StatusPill r={r} />
         </div>
         <p className="mt-0.5 truncate text-xs text-slate-500">
-          {r.inside_zone ? r.zone_name || "Trong khu vực" : `Ngoài khu vực${r.distance_m != null ? ` · cách ${Math.round(r.distance_m)} m` : ""}`}
+          {r.source === "qr"
+            ? "Mã QR tại văn phòng"
+            : r.inside_zone
+              ? r.zone_name || "Trong khu vực"
+              : `Ngoài khu vực${r.distance_m != null ? ` · cách ${Math.round(r.distance_m)} m` : ""}`}
+          {r.source === "auto" && " · tự động khi mở app"}
         </p>
         {r.reason && <p className="mt-1 text-xs text-slate-600">“{r.reason}”</p>}
         {r.review_note && <p className="mt-1 text-xs italic text-slate-500">Quản lý: {r.review_note}</p>}
@@ -75,12 +84,20 @@ function RecordRow({ r }: { r: AttendanceRecord }) {
 type Phase = "idle" | "locating" | "sending";
 
 export function AttendancePage() {
+  const { admin, hr } = useMyAccess();
+  if (useSearchParams()[0].get("view") === "qr" && (admin || hr)) return <OfficeQrScreen />;
+  return <ClockPage />;
+}
+
+function ClockPage() {
   const now = useNow();
   const { data: today, isLoading } = useToday();
   const clock = useClock();
-  const [tab, setTab] = useState<"today" | "month" | "review">("today");
-  const { reviewer } = useMyAccess();
-  const linkedTab = useSearchParams()[0].get("tab"); // a notification asked for the review list
+  const [tab, setTab] = useState<"today" | "month" | "review" | "setup">("today");
+  const { reviewer, admin, hr } = useMyAccess();
+  const [params, setParams] = useSearchParams();
+  const linkedTab = params.get("tab"); // a notification asked for the review list
+  const [scanning, setScanning] = useState(false);
   useEffect(() => {
     if (linkedTab === "review" && reviewer) setTab("review");
   }, [linkedTab, reviewer]);
@@ -137,6 +154,36 @@ export function AttendancePage() {
 
   const near = useMemo(() => (pendingFix ? nearestZone(zones, pendingFix.fix) : null), [pendingFix, zones]);
 
+  // An office code, scanned in the app or opened from the phone camera (/attendance?qr=…).
+  const clockByQr = useCallback(
+    async (qr: string) => {
+      setScanning(false);
+      setPhase("sending");
+      try {
+        const rec = await clock.mutateAsync({ kind: nextKind, lat: 0, lng: 0, accuracy_m: 0, qr });
+        toast.success(`${rec.kind === "in" ? "Đã vào ca" : "Đã ra ca"} lúc ${fmtTime(rec.at)} bằng mã QR`);
+      } catch (e) {
+        toast.error(e instanceof ApiError && e.fields && "qr" in e.fields ? "Mã đã hết hạn hoặc đã dùng, hãy quét mã mới" : e instanceof Error ? e.message : "Chấm công thất bại");
+      } finally {
+        setPhase("idle");
+      }
+    },
+    [clock, nextKind],
+  );
+  const linkedQr = params.get("qr");
+  const usedQr = useRef("");
+  useEffect(() => {
+    if (!linkedQr || isLoading || usedQr.current === linkedQr) return;
+    usedQr.current = linkedQr;
+    setParams((p) => {
+      p.delete("qr");
+      return p;
+    }, { replace: true });
+    void clockByQr(linkedQr);
+  }, [linkedQr, isLoading, clockByQr, setParams]);
+  const onScanToken = useCallback((t: string) => void clockByQr(t), [clockByQr]);
+  const closeScan = useCallback(() => setScanning(false), []);
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="h-full overflow-y-auto bg-white safe-bottom-nav">
@@ -192,30 +239,53 @@ export function AttendancePage() {
                 </AnimatePresence>
               </motion.button>
             </div>
-            <p className="mt-5 max-w-xs text-center text-xs text-slate-500">
+            {today?.shift && (
+              <p className="mt-5 text-sm font-medium text-slate-700">
+                Ca {today.shift.name} · {hhmm(today.shift.start_min)}–{hhmm(today.shift.end_min)}
+              </p>
+            )}
+            <p className="mt-2 max-w-xs text-center text-xs text-slate-500">
               {zones.length === 0
-                ? "Chưa có khu vực chấm công. Chấm công sẽ cần ảnh và lý do."
-                : "Luôn cần quyền vị trí. Trong khu vực chấm công 1 chạm; ngoài khu vực cần ảnh và lý do."}
+                ? "Chưa có khu vực chấm công. Chấm công sẽ cần ảnh và lý do, hoặc quét mã QR ở văn phòng."
+                : "Trong khu vực chấm công 1 chạm; ngoài khu vực cần ảnh và lý do. Không bật vị trí thì quét mã QR ở văn phòng."}
             </p>
+            <button
+              type="button"
+              onClick={() => (canScanQr() ? setScanning(true) : toast("Mở camera điện thoại và quét mã ở quầy lễ tân"))}
+              disabled={phase !== "idle"}
+              className="touch-target-row mt-3 rounded-full border border-slate-300 px-4 py-2 text-sm font-medium disabled:opacity-50"
+            >
+              Quét mã QR
+            </button>
           </div>
+          <AutoToggle />
 
           {/* Tabs */}
           <div className="mt-8 flex rounded-full border border-slate-200 p-1 text-sm">
-            {(reviewer ? (["today", "month", "review"] as const) : (["today", "month"] as const)).map((t) => (
+            {(["today", "month", ...(reviewer ? ["review"] : []), ...(admin || hr ? ["setup"] : [])] as Array<typeof tab>).map((t) => (
               <button key={t} type="button" onClick={() => setTab(t)} className="touch-target-row relative flex-1 rounded-full py-1.5 font-medium md:min-h-0">
                 {tab === t && <motion.span layoutId="att-tab" className="absolute inset-0 rounded-full bg-black" transition={{ type: "spring", stiffness: 500, damping: 36 }} />}
-                <span className={`relative ${tab === t ? "text-white" : "text-slate-600"}`}>{t === "today" ? "Hôm nay" : t === "month" ? "Tháng này" : "Cần duyệt"}</span>
+                <span className={`relative ${tab === t ? "text-white" : "text-slate-600"}`}>{t === "today" ? "Hôm nay" : t === "month" ? "Tháng này" : t === "review" ? "Cần duyệt" : "Thiết lập"}</span>
               </button>
             ))}
           </div>
 
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="mt-4">
-              {tab === "today" ? <TodayList records={records} loading={isLoading} /> : tab === "month" ? <MonthView /> : <ReviewList />}
+              {tab === "today" ? (
+                <TodayList records={records} loading={isLoading} />
+              ) : tab === "month" ? (
+                <MonthView />
+              ) : tab === "review" ? (
+                <ReviewList />
+              ) : (
+                <AttendanceSetup />
+              )}
             </motion.div>
           </AnimatePresence>
         </div>
 
+        <QrScanSheet open={scanning} onClose={closeScan} onToken={onScanToken} />
         <OutsideSheet
           open={!!pendingFix}
           fix={pendingFix?.fix ?? null}
@@ -268,46 +338,117 @@ function ReviewList() {
   );
 }
 
+const dayLabel: Record<SheetDay["status"], string> = {
+  work: "Đi làm",
+  holiday: "Ngày lễ",
+  off: "Nghỉ tuần",
+  leave: "Nghỉ phép",
+  absent: "Vắng",
+  upcoming: "",
+};
+
 function MonthView() {
   const month = monthKey();
-  const { data: report } = useReport(month);
-  const { data: recs } = useRecords(month);
-  const byDay = useMemo(() => {
-    const m = new Map<string, AttendanceRecord[]>();
-    for (const r of recs ?? []) {
-      const k = fmtDay(r.at);
-      m.set(k, [...(m.get(k) ?? []), r]);
-    }
-    return [...m.entries()].reverse();
-  }, [recs]);
+  const { data: report, isLoading, isError, refetch } = useReport(month);
+  const days = useMemo(() => (report?.days ?? []).filter((d) => d.status !== "upcoming" && d.status !== "off").reverse(), [report]);
   const stats: [string, number | undefined][] = [
     ["Ngày công", report?.days_worked],
-    ["Ngoài khu vực", report?.outside_zone],
+    ["Đi muộn", report?.late],
+    ["Về sớm", report?.early],
+    ["Nghỉ phép", report?.leave_days],
+    ["Vắng", report?.absent],
     ["Quên chấm ra", report?.missing_clock_out],
-    ["Chờ duyệt", report?.pending],
   ];
+  if (isError)
+    return (
+      <button type="button" onClick={() => refetch()} className="w-full py-8 text-center text-sm underline">
+        Không tải được bảng công, thử lại
+      </button>
+    );
   return (
     <div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {stats.map(([label, v]) => (
           <div key={label} className="rounded-2xl border border-slate-200 p-3">
-            <p className="text-2xl font-semibold tabular-nums">{v ?? "–"}</p>
+            <p className="text-2xl font-semibold tabular-nums">{isLoading ? "–" : (v ?? 0)}</p>
             <p className="text-xs text-slate-500">{label}</p>
           </div>
         ))}
       </div>
-      <div className="mt-5 space-y-4">
-        {byDay.map(([day, rs]) => (
-          <div key={day}>
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{day}</p>
-            <ul className="divide-y divide-slate-100">
-              {rs.map((r) => (
-                <RecordRow key={r.id} r={r} />
-              ))}
-            </ul>
-          </div>
+      {report?.shift && (
+        <p className="mt-3 text-xs text-slate-500">
+          Tính theo ca {report.shift.name} {hhmm(report.shift.start_min)}–{hhmm(report.shift.end_min)}, cho phép muộn {report.shift.grace_min} phút.
+        </p>
+      )}
+      <ul className="mt-4 divide-y divide-slate-100">
+        {days.map((d) => (
+          <li key={d.date} className="flex items-center gap-3 py-3">
+            <span className="w-20 shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400">{fmtDay(`${d.date}T12:00:00`)}</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm tabular-nums text-slate-900">
+                {d.status === "work" ? `${d.in ? fmtTime(d.in) : "–"} → ${d.out ? fmtTime(d.out) : "chưa ra"}` : dayLabel[d.status]}
+              </p>
+              {(d.late_min > 0 || d.early_min > 0 || d.note) && (
+                <p className="truncate text-xs text-slate-500">
+                  {[d.late_min > 0 && `Muộn ${d.late_min} phút`, d.early_min > 0 && `Về sớm ${d.early_min} phút`, d.note].filter(Boolean).join(" · ")}
+                </p>
+              )}
+            </div>
+            {d.status !== "work" && (
+              <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${d.status === "absent" ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-slate-50 text-slate-600"}`}>
+                {dayLabel[d.status]}
+              </span>
+            )}
+          </li>
         ))}
-        {!byDay.length && <p className="py-6 text-center text-sm text-slate-400">Chưa có dữ liệu tháng này.</p>}
+        {!isLoading && !days.length && <p className="py-6 text-center text-sm text-slate-400">Chưa có dữ liệu tháng này.</p>}
+      </ul>
+    </div>
+  );
+}
+
+/** Opt-in for the automatic morning clock-in, with what it does with the position. */
+function AutoToggle() {
+  const [on, setOn] = useState(autoClockOn);
+  const [busy, setBusy] = useState(false);
+  const flip = async () => {
+    if (on) {
+      setAutoClock(false);
+      setOn(false);
+      return;
+    }
+    setBusy(true);
+    try {
+      await getFix(); // asks the browser for permission now, while the person is looking
+      setAutoClock(true);
+      setOn(true);
+      toast.success("Đã bật. Sáng mai mở Lạc gần văn phòng là tự vào ca.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Chưa có quyền vị trí");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-6 rounded-2xl border border-slate-200 p-4">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">Tự vào ca khi mở Lạc buổi sáng</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Chỉ chạy trên máy này, khi bạn mở app trong khu vực văn phòng, gần giờ vào ca và hôm đó chưa chấm. Vị trí chỉ lấy lúc mở app, lưu cùng lần chấm công; trưởng phòng và Nhân sự xem được. Có nút hoàn tác. Không tự ra ca.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label="Tự vào ca khi mở Lạc buổi sáng"
+          disabled={busy}
+          onClick={flip}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition-colors duration-[120ms] motion-reduce:transition-none ${on ? "bg-black" : "bg-slate-300"}`}
+        >
+          <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white transition-transform duration-[120ms] motion-reduce:transition-none ${on ? "translate-x-[1.375rem]" : "translate-x-0.5"}`} />
+        </button>
       </div>
     </div>
   );

@@ -18,6 +18,8 @@ type Deps struct {
 	Notifier Notifier // optional
 	// Live, when set, tells these people's open screens that something changed.
 	Live func(ctx context.Context, tenantID string, userIDs []string, topic string)
+	// WebBaseURL prefixes the link inside the office QR code, so a phone camera opens Lạc.
+	WebBaseURL string
 }
 
 func New(d Deps) *Service {
@@ -25,7 +27,7 @@ func New(d Deps) *Service {
 	if err != nil {
 		loc = time.FixedZone("ICT", 7*3600)
 	}
-	return &Service{pool: d.DB, store: &store{db: d.DB}, files: d.Files, notify: d.Notifier, live: d.Live, loc: loc}
+	return &Service{pool: d.DB, store: &store{db: d.DB}, files: d.Files, notify: d.Notifier, live: d.Live, loc: loc, webURL: d.WebBaseURL}
 }
 
 type module struct {

@@ -46,6 +46,7 @@ import {
 } from "../lib/notifications";
 import { toast } from "sonner";
 import { useChatSocket } from "../lib/chatSocket";
+import { useAutoClockIn } from "../lib/autoClock";
 import { CopilotBubble } from "../components/CopilotBubble";
 import { Drawer } from "../components/motion";
 import { PageSkeleton } from "../components/PageSkeleton";
@@ -153,6 +154,7 @@ export function Shell() {
   const activeWorkspace = workspaces?.find((w) => w.id === id);
   const isAdmin = isAdminRole(useMyRole());
   const { data: features } = useFeatures();
+  useAutoClockIn(!!features && features.products.attendance !== false);
   const enabled = (item: NavItem) => !item.product || features?.products[item.product] !== false;
   const visibleMobileTabs = mobileTabs.filter(enabled).slice(0, 5);
   const mobileTabPaths = new Set(visibleMobileTabs.map((item) => item.to));

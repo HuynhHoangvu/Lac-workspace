@@ -1,12 +1,17 @@
 package attendance
 
 import (
+	"encoding/base64"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"rsc.io/qr"
 
 	"github.com/lark-platform/api/shared/httpx"
+	"github.com/lark-platform/api/shared/reqctx"
 )
 
 type handler struct{ svc *Service }
@@ -31,9 +36,20 @@ type clockReq struct {
 	Kind        string  `json:"kind" validate:"required,oneof=in out"`
 	Lat         float64 `json:"lat" validate:"gte=-90,lte=90"`
 	Lng         float64 `json:"lng" validate:"gte=-180,lte=180"`
-	AccuracyM   float64 `json:"accuracy_m" validate:"gt=0"`
+	AccuracyM   float64 `json:"accuracy_m" validate:"gte=0"`
 	PhotoFileID string  `json:"photo_file_id" validate:"max=64"`
 	Reason      string  `json:"reason" validate:"max=500"`
+	Auto        bool    `json:"auto"`
+	QR          string  `json:"qr" validate:"max=200"`
+}
+
+type shiftReq struct {
+	DeptID   *string `json:"dept_id" validate:"omitempty,max=64"`
+	Name     string  `json:"name" validate:"required,max=120"`
+	StartMin int     `json:"start_min"`
+	EndMin   int     `json:"end_min"`
+	GraceMin int     `json:"grace_min"`
+	Weekdays []int32 `json:"weekdays" validate:"max=7"`
 }
 
 type reviewReq struct {
@@ -67,6 +83,7 @@ type recordDTO struct {
 	Reason      string    `json:"reason"`
 	Status      string    `json:"status"`
 	ReviewNote  string    `json:"review_note"`
+	Source      string    `json:"source"`
 }
 
 func toZoneDTO(z Zone) zoneDTO {
@@ -85,7 +102,7 @@ func toRecordDTO(r Record) recordDTO {
 	return recordDTO{
 		ID: r.ID, UserID: r.UserID, UserName: r.UserName, Kind: r.Kind, At: r.At, Lat: r.Lat, Lng: r.Lng,
 		AccuracyM: r.AccuracyM, ZoneID: r.ZoneID, ZoneName: r.ZoneName, DistanceM: r.DistanceM,
-		InsideZone: r.InsideZone, PhotoFileID: r.PhotoFileID, Reason: r.Reason, Status: r.Status, ReviewNote: r.ReviewNote,
+		InsideZone: r.InsideZone, PhotoFileID: r.PhotoFileID, Reason: r.Reason, Status: r.Status, ReviewNote: r.ReviewNote, Source: r.Source,
 	}
 }
 
@@ -109,6 +126,15 @@ func (h *handler) routes(r chi.Router) {
 	r.Get("/pending", h.pending)
 	r.Post("/records/{id}/review", h.review)
 	r.Get("/admin/summary", h.adminSummary)
+	r.Post("/records/{id}/undo", h.undo)
+	r.Get("/shifts", h.shifts)
+	r.Post("/shifts", h.saveShift)
+	r.Patch("/shifts/{id}", h.saveShift)
+	r.Delete("/shifts/{id}", h.deleteShift)
+	r.Get("/holidays", h.holidays)
+	r.Post("/holidays", h.saveHoliday)
+	r.Delete("/holidays/{day}", h.deleteHoliday)
+	r.Get("/qr", h.qr)
 }
 
 func (h *handler) today(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +143,7 @@ func (h *handler) today(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	httpx.OK(w, map[string]any{"records": toRecordDTOs(v.Records), "zones": toZoneDTOs(v.Zones)})
+	httpx.OK(w, map[string]any{"records": toRecordDTOs(v.Records), "zones": toZoneDTOs(v.Zones), "shift": v.Shift, "auto_open": v.AutoOpen})
 }
 
 func (h *handler) clock(w http.ResponseWriter, r *http.Request) {
@@ -166,7 +192,11 @@ func (h *handler) adminSummary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) report(w http.ResponseWriter, r *http.Request) {
-	rp, err := h.svc.Report(r.Context(), monthParam(r))
+	uid := r.URL.Query().Get("user_id")
+	if uid == "" {
+		uid = reqUser(r)
+	}
+	rp, err := h.svc.ReportFor(r.Context(), uid, monthParam(r))
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -174,6 +204,8 @@ func (h *handler) report(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, map[string]any{
 		"month": rp.Month, "days_worked": rp.DaysWorked, "outside_zone": rp.OutsideZone,
 		"pending": rp.Pending, "rejected": rp.Rejected, "missing_clock_out": rp.MissingClock,
+		"late": rp.Late, "early": rp.Early, "leave_days": rp.LeaveDays, "holidays": rp.Holidays,
+		"absent": rp.Absent, "shift": rp.Shift, "days": rp.Days,
 	})
 }
 
@@ -243,4 +275,109 @@ func (h *handler) review(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OK(w, toRecordDTO(rec))
+}
+
+func reqUser(r *http.Request) string { return reqctx.UserID(r.Context()) }
+
+func (h *handler) undo(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.Undo(r.Context(), chi.URLParam(r, "id")); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
+}
+
+func (h *handler) shifts(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.Shifts(r.Context())
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, list)
+}
+
+func (h *handler) saveShift(w http.ResponseWriter, r *http.Request) {
+	var in shiftReq
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if in.Weekdays == nil {
+		in.Weekdays = []int32{1, 2, 3, 4, 5}
+	}
+	id := chi.URLParam(r, "id")
+	sh, err := h.svc.SaveShift(r.Context(), Shift{ID: id, DeptID: in.DeptID, Name: in.Name,
+		StartMin: in.StartMin, EndMin: in.EndMin, GraceMin: in.GraceMin, Weekdays: in.Weekdays})
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if id == "" {
+		httpx.Created(w, sh)
+		return
+	}
+	httpx.OK(w, sh)
+}
+
+func (h *handler) deleteShift(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.DeleteShift(r.Context(), chi.URLParam(r, "id")); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
+}
+
+func (h *handler) holidays(w http.ResponseWriter, r *http.Request) {
+	year, err := strconv.Atoi(r.URL.Query().Get("year"))
+	if err != nil {
+		year = time.Now().Year()
+	}
+	list, err := h.svc.Holidays(r.Context(), year)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, list)
+}
+
+func (h *handler) saveHoliday(w http.ResponseWriter, r *http.Request) {
+	var in Holiday
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	hol, err := h.svc.SaveHoliday(r.Context(), in)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.Created(w, hol)
+}
+
+func (h *handler) deleteHoliday(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.DeleteHoliday(r.Context(), chi.URLParam(r, "day")); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
+}
+
+// qr returns the current office code, its link (a phone camera opens Lạc with it) and a PNG of it.
+func (h *handler) qr(w http.ResponseWriter, r *http.Request) {
+	c, err := h.svc.QR(r.Context())
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	link := h.svc.webURL + "/attendance?qr=" + url.QueryEscape(c.Token)
+	code, err := qr.Encode(link, qr.M)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	code.Scale = 8
+	httpx.OK(w, map[string]any{
+		"token": c.Token, "url": link, "refresh_at": c.RefreshAt, "expires_at": c.ExpiresAt,
+		"png": "data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()),
+	})
 }
