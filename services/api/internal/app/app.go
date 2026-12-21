@@ -204,7 +204,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 		workspace.NewModule(wsSvc, checker, authMW, authMW.RequireAuth),
 		files.NewModule(filesSvc, authMW.RequireAuth, tenant("")),
 		chat.NewModule(chatSvc, authMW.RequireAuth, tenant("chat"), cfg.WebBaseURL),
-		docs.NewModule(docsSvc, cfg.RealtimeSidecarURL, authMW.RequireAuth, tenant("docs")),
+		docs.NewModule(docsSvc, clientSidecarURL(cfg.RealtimeSidecarURL), authMW.RequireAuth, tenant("docs")),
 		meetings.NewModule(meetingsSvc, authMW.RequireAuth, tenant("meetings")),
 		notifications.NewModule(notificationsSvc, authMW.RequireAuth, tenant("")),
 		base.NewModule(baseSvc, authMW.RequireAuth, tenant("base")),

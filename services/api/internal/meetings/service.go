@@ -4,6 +4,7 @@ package meetings
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"time"
 
@@ -16,6 +17,9 @@ import (
 type WorkspaceMembers interface {
 	MemberRole(ctx context.Context, tenantID, userID string) (string, error)
 }
+
+// errNoVideo: the server has no LiveKit keys, so rooms cannot open. Shown as is in the meeting screen.
+var errNoVideo = apperr.New(http.StatusServiceUnavailable, "VIDEO_NOT_CONFIGURED", "Họp video chưa được bật trên máy chủ này (thiếu khóa LiveKit)")
 
 type Service struct {
 	store      *store
@@ -57,7 +61,7 @@ func (s *Service) IssueToken(ctx context.Context, meetingID string) (TokenDTO, e
 		return TokenDTO{}, err
 	}
 	if s.apiKey == "" || s.apiSecret == "" {
-		return TokenDTO{}, apperr.Internal.WithFields(map[string]any{"livekit": "not configured"})
+		return TokenDTO{}, errNoVideo
 	}
 	identity := reqctx.UserID(ctx)
 	tok, err := mintLiveKitJWT(s.apiKey, s.apiSecret, m.RoomName, identity, identity, s.ttl())

@@ -40,3 +40,12 @@ func mountWeb(r chi.Router, dir, sidecarURL string) {
 		files.ServeHTTP(w, req)
 	})
 }
+
+// clientSidecarURL is the collab URL handed to browsers. In one-container mode the API
+// proxies /collab, and the sidecar's own address is internal, so the web uses its origin.
+func clientSidecarURL(sidecarURL string) string {
+	if os.Getenv("STATIC_DIR") != "" {
+		return ""
+	}
+	return sidecarURL
+}
