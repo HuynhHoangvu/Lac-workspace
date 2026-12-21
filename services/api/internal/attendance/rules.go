@@ -450,7 +450,7 @@ func (s *Service) qrKey(ctx context.Context, tid string) ([]byte, error) {
 
 func qrSign(key []byte, tid string, slot int64) string {
 	m := hmac.New(sha256.New, key)
-	fmt.Fprintf(m, "%s|%d", tid, slot)
+	_, _ = fmt.Fprintf(m, "%s|%d", tid, slot) // a hash never fails to write
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:16])
 }
 
@@ -497,4 +497,41 @@ func (s *Service) checkQR(ctx context.Context, tid, token string, now time.Time)
 		return 0, bad
 	}
 	return slot, nil
+}
+
+// Away is one stretch of approved leave, clipped to the asked range. It says only that the
+// person is away: no leave type, reason or request, so any colleague may read it.
+type Away struct {
+	UserID string `json:"user_id"`
+	From   string `json:"from"` // inclusive YYYY-MM-DD
+	To     string `json:"to"`
+}
+
+const maxAwayDays, maxAwayPeople = 366, 500
+
+// Away lists approved leave of these people (everyone in the company when empty) between from
+// and to, both inclusive. For other modules, e.g. a team calendar.
+func (s *Service) Away(ctx context.Context, userIDs []string, from, to string) ([]Away, error) {
+	f, err1 := time.Parse("2006-01-02", from)
+	t, err2 := time.Parse("2006-01-02", to)
+	if err1 != nil || err2 != nil || t.Before(f) || t.Sub(f) > maxAwayDays*24*time.Hour {
+		return nil, apperr.Validation.WithFields(map[string]any{"to": "from and to are YYYY-MM-DD, at most a year apart"})
+	}
+	if len(userIDs) > maxAwayPeople {
+		return nil, apperr.Validation.WithFields(map[string]any{"user_ids": "at most 500"})
+	}
+	if userIDs == nil {
+		userIDs = []string{}
+	}
+	rows, err := s.pool.Query(ctx, `SELECT r.applicant_id, GREATEST(r.form_data->>'start_date', $3), LEAST(r.form_data->>'end_date', $4)
+		FROM approval_requests r JOIN approval_definitions d ON d.id = r.definition_id
+		WHERE r.tenant_id=$1 AND r.status='approved' AND d.kind='leave'
+		  AND (cardinality($2::text[]) = 0 OR r.applicant_id = ANY($2))
+		  AND r.form_data->>'start_date' <= $4 AND r.form_data->>'end_date' >= $3
+		ORDER BY 1, 2`, reqctx.TenantID(ctx), userIDs, from, to)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Away])
+	return out, wrap(err)
 }

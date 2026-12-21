@@ -92,6 +92,17 @@ func TestIntegrationAttendanceSheet(t *testing.T) {
 			t.Errorf("%d March = %v, want %s", day, status(day)["status"], st)
 		}
 	}
+	// Other modules read who is away: dates only, clipped to the range, for any colleague.
+	_, aw := a.do("GET", "/attendance/away?from=2025-03-07&to=2025-03-31&user_ids="+bobID, nil)
+	if l := dataList(aw); len(l) != 1 || fmt.Sprint(l[0]) != fmt.Sprint(map[string]any{"user_id": bobID, "from": "2025-03-07", "to": "2025-03-07"}) {
+		t.Fatalf("away: %#v", aw)
+	}
+	if _, aw := b.do("GET", "/attendance/away?from=2025-04-01&to=2025-04-30", nil); len(dataList(aw)) != 0 {
+		t.Fatalf("away in April: %#v", aw)
+	}
+	if resp, _ := b.do("GET", "/attendance/away?from=2025-03-31&to=2025-03-01", nil); resp.StatusCode != 422 {
+		t.Fatalf("away bad range: %d, want 422", resp.StatusCode)
+	}
 	// A head or HR may read someone's sheet; a colleague may not.
 	if resp, _ := a.do("GET", "/attendance/report?month=2025-03&user_id="+bobID, nil); resp.StatusCode != 200 {
 		t.Fatalf("admin reads bob's sheet: %d", resp.StatusCode)

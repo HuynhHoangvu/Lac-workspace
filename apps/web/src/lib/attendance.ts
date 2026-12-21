@@ -228,6 +228,17 @@ export function useDeleteHoliday() {
   return useMutation({ mutationFn: (day: string) => api<void>(`/attendance/holidays/${day}`, { method: "DELETE" }), onSuccess: done });
 }
 
+/** Who is on approved leave in [from, to] (inclusive dates); dates only, readable by any colleague. */
+export type Away = { user_id: string; from: string; to: string };
+export function useAway(from: string, to: string, userIds: string[] = []) {
+  const ws = useWs();
+  return useQuery({
+    queryKey: ["attendance", ws, "away", from, to, userIds.join(",")],
+    queryFn: () => api<Away[]>(`/attendance/away?from=${from}&to=${to}${userIds.length ? `&user_ids=${userIds.map(encodeURIComponent).join(",")}` : ""}`),
+    enabled: !!ws && !!from && !!to,
+  });
+}
+
 export type OfficeQr = { token: string; url: string; png: string; refresh_at: string; expires_at: string };
 
 /** The office code; fetched again as soon as the shown one is due to change. */
