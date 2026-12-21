@@ -27,6 +27,8 @@ BEGIN
     ON CONFLICT (id) DO UPDATE SET
         name = EXCLUDED.name,
         form_schema = EXCLUDED.form_schema;
+    -- Attendance reads approved leave from definitions of kind 'leave'.
+    UPDATE approval_definitions SET kind = 'leave' WHERE id = 'def_leave_01';
 
     -- 2. Seed Approval Requests
     INSERT INTO approval_requests (id, tenant_id, definition_id, applicant_id, title, form_data, status, current_step, created_at)

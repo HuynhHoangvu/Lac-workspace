@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/events"
 	"github.com/lark-platform/api/shared/id"
 	"github.com/lark-platform/api/shared/pglock"
 	"github.com/lark-platform/api/shared/reqctx"
@@ -24,6 +25,8 @@ type Service struct {
 	pool   *pgxpool.Pool
 	store  *store
 	notify Notifier
+	tables Tables
+	bus    *events.Bus
 }
 
 func NewService(db *pgxpool.Pool, notify Notifier) *Service {
@@ -139,7 +142,9 @@ func (s *Service) UpdateForm(ctx context.Context, formID string, in UpdateFormIn
 		f.Schema = in.Schema
 	}
 	if in.Settings != nil {
+		linked := f.Settings.BaseTableID
 		f.Settings = *in.Settings
+		f.Settings.BaseTableID = linked
 	}
 	if in.Status != nil && *in.Status != "" {
 		f.Status = *in.Status
@@ -243,6 +248,7 @@ func (s *Service) SubmitResponse(ctx context.Context, formID string, in SubmitRe
 			"Có câu trả lời mới vừa được gửi vào biểu mẫu của bạn.",
 			resp.ID, map[string]any{"form_id": f.ID, "response_id": resp.ID})
 	}
+	s.afterSubmit(ctx, f, resp)
 
 	return resp, nil
 }

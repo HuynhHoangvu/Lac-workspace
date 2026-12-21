@@ -38,6 +38,7 @@ type Task struct {
 	TenantID       string    `json:"tenant_id"`
 	ProjectID      string    `json:"project_id"`
 	SprintID       *string   `json:"sprint_id,omitempty"`
+	ParentTaskID   *string   `json:"parent_task_id,omitempty"`
 	Title          string    `json:"title"`
 	Description    string    `json:"description"`
 	Status         string    `json:"status"`   // todo, in_progress, review, done
@@ -53,8 +54,17 @@ type Task struct {
 	Position       float64   `json:"position"`
 	Attachments    []string  `json:"attachments"`
 	Tags           []string  `json:"tags"`
+	SubtaskCount   int       `json:"subtask_count"`
+	SubtaskDone    int       `json:"subtask_done"`
+	ProjectName    string    `json:"project_name,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type ProjectMember struct {
+	UserID      string `json:"user_id"`
+	DisplayName string `json:"display_name"`
+	IsOwner     bool   `json:"is_owner"`
 }
 
 type TaskComment struct {
@@ -95,6 +105,7 @@ type CreateSprintInput struct {
 
 type CreateTaskInput struct {
 	SprintID      *string  `json:"sprint_id"`
+	ParentTaskID  *string  `json:"parent_task_id"`
 	Title         string   `json:"title" validate:"required,max=255"`
 	Description   string   `json:"description"`
 	Status        string   `json:"status" validate:"omitempty,oneof=todo in_progress review done"`
@@ -106,6 +117,7 @@ type CreateTaskInput struct {
 	Tags          []string `json:"tags"`
 }
 
+// UpdateTaskInput: a nil pointer keeps the current value; "" clears sprint, assignee or due date.
 type UpdateTaskInput struct {
 	SprintID      *string  `json:"sprint_id"`
 	Title         *string  `json:"title" validate:"omitempty,max=255"`

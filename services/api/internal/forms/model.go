@@ -17,6 +17,8 @@ type FormSettings struct {
 	RequireLogin   bool   `json:"require_login"`
 	NotifyOnSubmit bool   `json:"notify_on_submit"`
 	SubmitButton   string `json:"submit_button,omitempty"`
+	// BaseTableID is the Base table every response is copied into; set only through LinkBase.
+	BaseTableID string `json:"base_table_id,omitempty"`
 }
 
 type Form struct {

@@ -14,8 +14,9 @@ import (
 )
 
 type Service struct {
-	store *store
-	db    *pgxpool.Pool
+	store  *store
+	db     *pgxpool.Pool
+	notify Notifier
 }
 
 func NewService(db *pgxpool.Pool) *Service {

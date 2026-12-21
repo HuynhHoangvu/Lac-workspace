@@ -11,11 +11,14 @@ import (
 )
 
 type Deps struct {
-	DB *pgxpool.Pool
+	DB       *pgxpool.Pool
+	Notifier Notifier
 }
 
 func New(d Deps) *Service {
-	return NewService(d.DB)
+	s := NewService(d.DB)
+	s.notify = d.Notifier
+	return s
 }
 
 type module struct {

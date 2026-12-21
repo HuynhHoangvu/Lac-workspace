@@ -48,16 +48,18 @@ type Record struct {
 	Reason      string
 	Status      string
 	ReviewNote  string
+	Source      string // tap, auto (on app open) or qr
+	QRSlot      *int64
 }
 
 const recCols = `r.id, r.tenant_id, r.user_id, u.display_name, r.kind, r.at, r.lat, r.lng, r.accuracy_m,
-	r.zone_id, COALESCE(z.name, ''), r.distance_m, r.inside_zone, r.photo_file_id, r.reason, r.status, r.review_note`
+	r.zone_id, COALESCE(z.name, ''), r.distance_m, r.inside_zone, r.photo_file_id, r.reason, r.status, r.review_note, r.source`
 const recFrom = ` FROM attendance_records r JOIN users u ON u.id = r.user_id LEFT JOIN attendance_zones z ON z.id = r.zone_id `
 
 func scanRec(row pgx.Row) (Record, error) {
 	var r Record
 	err := row.Scan(&r.ID, &r.TenantID, &r.UserID, &r.UserName, &r.Kind, &r.At, &r.Lat, &r.Lng, &r.AccuracyM,
-		&r.ZoneID, &r.ZoneName, &r.DistanceM, &r.InsideZone, &r.PhotoFileID, &r.Reason, &r.Status, &r.ReviewNote)
+		&r.ZoneID, &r.ZoneName, &r.DistanceM, &r.InsideZone, &r.PhotoFileID, &r.Reason, &r.Status, &r.ReviewNote, &r.Source)
 	return r, err
 }
 
@@ -104,10 +106,10 @@ func (s *store) deleteZone(ctx context.Context, tenantID, id string) error {
 
 func (s *store) insertRecord(ctx context.Context, r Record) error {
 	_, err := s.db.Exec(ctx, `INSERT INTO attendance_records
-		(id, tenant_id, user_id, kind, at, lat, lng, accuracy_m, zone_id, distance_m, inside_zone, photo_file_id, reason, status)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+		(id, tenant_id, user_id, kind, at, lat, lng, accuracy_m, zone_id, distance_m, inside_zone, photo_file_id, reason, status, source, qr_slot)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
 		r.ID, r.TenantID, r.UserID, r.Kind, r.At, r.Lat, r.Lng, r.AccuracyM, r.ZoneID, r.DistanceM,
-		r.InsideZone, r.PhotoFileID, r.Reason, r.Status)
+		r.InsideZone, r.PhotoFileID, r.Reason, r.Status, r.Source, r.QRSlot)
 	return err
 }
 

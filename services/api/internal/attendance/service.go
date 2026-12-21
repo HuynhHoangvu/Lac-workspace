@@ -40,6 +40,7 @@ type Service struct {
 	notify Notifier
 	live   func(ctx context.Context, tenantID string, userIDs []string, topic string)
 	loc    *time.Location
+	webURL string
 }
 
 const (
@@ -162,15 +163,27 @@ type ClockInput struct {
 	AccuracyM   float64
 	PhotoFileID string
 	Reason      string
+	Auto        bool   // made by the app on open: clock-in only, inside a zone, in the morning window
+	QR          string // token from the office screen; replaces the position check
 }
 
 func (s *Service) Clock(ctx context.Context, in ClockInput) (Record, error) {
 	tid, uid := reqctx.TenantID(ctx), reqctx.UserID(ctx)
-	if in.AccuracyM <= 0 || in.AccuracyM > maxAccuracyM {
-		return Record{}, apperr.Validation.WithFields(map[string]any{"accuracy_m": "location too imprecise, move outdoors and retry"})
-	}
 	now := time.Now()
 	from, to := s.dayBounds(now)
+	var qrSlot *int64
+	if in.QR != "" {
+		slot, err := s.checkQR(ctx, tid, in.QR, now)
+		if err != nil {
+			return Record{}, err
+		}
+		qrSlot = &slot
+	} else if in.AccuracyM <= 0 || in.AccuracyM > maxAccuracyM {
+		return Record{}, apperr.Validation.WithFields(map[string]any{"accuracy_m": "location too imprecise, move outdoors and retry"})
+	}
+	if in.Auto && (in.Kind != "in" || qrSlot != nil) {
+		return Record{}, apperr.Validation.WithFields(map[string]any{"auto": "clock-in by position only"})
+	}
 
 	var rec Record
 	// Records must alternate in/out. Reading the last record and inserting the next one is a
@@ -191,6 +204,15 @@ func (s *Service) Clock(ctx context.Context, in ClockInput) (Record, error) {
 		if in.Kind == "out" && last != "in" {
 			return apperr.Conflict.WithFields(map[string]any{"kind": "not clocked in"})
 		}
+		if in.Auto {
+			why, err := s.autoClosed(ctx, tx, tid, uid, now, len(today) > 0)
+			if err != nil {
+				return wrap(err)
+			}
+			if why != "" {
+				return apperr.Conflict.WithFields(map[string]any{"auto": why})
+			}
+		}
 
 		zones, err := st.zones(ctx, tid)
 		if err != nil {
@@ -200,12 +222,19 @@ func (s *Service) Clock(ctx context.Context, in ClockInput) (Record, error) {
 
 		rec = Record{
 			ID: id.New(), TenantID: tid, UserID: uid, Kind: in.Kind, At: now, Lat: in.Lat, Lng: in.Lng,
-			AccuracyM: in.AccuracyM, InsideZone: inside, Status: "ok",
+			AccuracyM: in.AccuracyM, InsideZone: inside, Status: "ok", Source: "tap",
 		}
-		if found {
+		if found && in.AccuracyM > 0 {
 			rec.ZoneID, rec.DistanceM = &z.ID, &dist
 		}
-		if !inside {
+		switch {
+		case qrSlot != nil: // the office screen proves presence
+			rec.InsideZone, rec.Source, rec.QRSlot = true, "qr", qrSlot
+		case in.Auto && !inside: // never queue a photo request the person did not ask for
+			return apperr.Validation.WithFields(map[string]any{"auto": "outside every zone"})
+		case in.Auto:
+			rec.Source = "auto"
+		case !inside:
 			reason := strings.TrimSpace(in.Reason)
 			if len([]rune(reason)) < 3 {
 				return apperr.Validation.WithFields(map[string]any{"reason": "required outside a zone"})
@@ -218,7 +247,13 @@ func (s *Service) Clock(ctx context.Context, in ClockInput) (Record, error) {
 			}
 			rec.Reason, rec.PhotoFileID, rec.Status = reason, &in.PhotoFileID, "pending"
 		}
-		return wrap(st.insertRecord(ctx, rec))
+		if err := st.insertRecord(ctx, rec); err != nil {
+			if pgCode(err) == "23505" {
+				return apperr.Conflict.WithFields(map[string]any{"qr": "code already used, scan the new one"})
+			}
+			return wrap(err)
+		}
+		return nil
 	})
 	if err != nil {
 		return Record{}, wrap(err)
@@ -233,8 +268,10 @@ func (s *Service) Clock(ctx context.Context, in ClockInput) (Record, error) {
 }
 
 type TodayView struct {
-	Records []Record
-	Zones   []Zone
+	Records  []Record
+	Zones    []Zone
+	Shift    *Shift
+	AutoOpen bool // an automatic clock-in would be accepted now (zone permitting)
 }
 
 func (s *Service) Today(ctx context.Context) (TodayView, error) {
@@ -248,7 +285,16 @@ func (s *Service) Today(ctx context.Context) (TodayView, error) {
 	if err != nil {
 		return TodayView{}, wrap(err)
 	}
-	return TodayView{Records: recs, Zones: zs}, nil
+	uid := reqctx.UserID(ctx)
+	sh, err := shiftFor(ctx, s.pool, tid, uid)
+	if err != nil {
+		return TodayView{}, wrap(err)
+	}
+	why, err := s.autoClosed(ctx, s.pool, tid, uid, time.Now(), len(recs) > 0)
+	if err != nil {
+		return TodayView{}, wrap(err)
+	}
+	return TodayView{Records: recs, Zones: zs, Shift: sh, AutoOpen: why == ""}, nil
 }
 
 func (s *Service) monthBounds(month string) (time.Time, time.Time, error) {
@@ -300,48 +346,18 @@ type Report struct {
 	OutsideZone  int
 	Pending      int
 	Rejected     int
-	MissingClock int // days with a clock-in but no clock-out
+	MissingClock int // past days with a clock-in but no clock-out
+	Late         int
+	Early        int
+	LeaveDays    int
+	Holidays     int
+	Absent       int // past workdays with no clock-in, holiday or approved leave
+	Shift        *Shift
+	Days         []Day
 }
 
 func (s *Service) Report(ctx context.Context, month string) (Report, error) {
-	recs, err := s.Records(ctx, month)
-	if err != nil {
-		return Report{}, err
-	}
-	rp := Report{Month: month}
-	type day struct{ in, out bool }
-	days := map[string]*day{}
-	for _, r := range recs {
-		k := r.At.In(s.loc).Format("2006-01-02")
-		d := days[k]
-		if d == nil {
-			d = &day{}
-			days[k] = d
-		}
-		if r.Kind == "in" {
-			d.in = true
-		} else {
-			d.out = true
-		}
-		if !r.InsideZone {
-			rp.OutsideZone++
-		}
-		switch r.Status {
-		case "pending":
-			rp.Pending++
-		case "rejected":
-			rp.Rejected++
-		}
-	}
-	for _, d := range days {
-		if d.in {
-			rp.DaysWorked++
-			if !d.out {
-				rp.MissingClock++
-			}
-		}
-	}
-	return rp, nil
+	return s.ReportFor(ctx, reqctx.UserID(ctx), month)
 }
 
 // ── review (admin) ─────────────────────────────────────────────────────────

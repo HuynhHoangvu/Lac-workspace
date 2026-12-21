@@ -20,12 +20,17 @@ import {
   useFormResponses,
   useFormStats,
   useSubmitFormResponse,
+  useLinkFormBase,
   type Form,
+  type FormResponse,
   type FormField,
   type FormFieldType,
   type FormSettings,
 } from "../lib/forms";
 import { useAuth } from "../lib/auth";
+import { useActiveWorkspace } from "../lib/activeWorkspace";
+import { useBases, useTables } from "../lib/base";
+import { ApiError } from "../lib/api";
 
 type TabType = "all" | "published" | "draft" | "closed";
 
@@ -919,6 +924,7 @@ function FormResultsModal({
       description={`Tổng cộng ${responses.length} câu trả lời đã ghi nhận.`}
     >
       <div className="space-y-4">
+        <ResultsLinks form={form} responses={responses} />
         {/* Sub tabs */}
         <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
           <button
@@ -1052,5 +1058,88 @@ function FormResultsModal({
         </div>
       </div>
     </Modal>
+  );
+}
+
+function csvCell(v: unknown): string {
+  const s = Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v);
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+/** Excel opens a UTF-8 CSV with a BOM correctly, Vietnamese included. */
+function exportResponses(form: Form, responses: FormResponse[]) {
+  const head = ["Thời gian", "Người trả lời", "Email", ...form.schema.map((f) => f.label)];
+  const rows = responses.map((r) => [
+    new Date(r.created_at).toLocaleString("vi-VN"),
+    r.respondent_name,
+    r.respondent_email,
+    ...form.schema.map((f) => r.answers[f.id]),
+  ]);
+  const csv = "\uFEFF" + [head, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${form.title.replace(/[\\/:*?"<>|]/g, "_")}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** Export and "send responses into Base" for the form's owner. */
+function ResultsLinks({ form, responses }: { form: Form; responses: FormResponse[] }) {
+  const ws = useActiveWorkspace((s) => s.id) ?? "";
+  const [linked, setLinked] = useState(form.settings.base_table_id ?? "");
+  const [baseId, setBaseId] = useState("");
+  const [tableId, setTableId] = useState("");
+  const { data: bases = [] } = useBases(ws);
+  const { data: tables = [] } = useTables(baseId);
+  const link = useLinkFormBase(form.id);
+  const save = (id: string) =>
+    link.mutate(id, {
+      onSuccess: () => {
+        setLinked(id);
+        toast.success(id ? "Đã nối. Câu trả lời mới sẽ thành dòng trong bảng; cột còn thiếu đã được thêm." : "Đã bỏ nối với Base");
+      },
+      onError: (e) => toast.error(e instanceof ApiError ? e.message : "Không nối được bảng"),
+    });
+  const select = "input-mobile-safe min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 md:py-1.5 text-xs text-slate-700";
+  const btn = "touch-target-row md:min-h-0 shrink-0 rounded-xl px-3.5 py-2 md:py-1.5 text-xs font-semibold disabled:opacity-50";
+
+  return (
+    <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-slate-600">
+          {linked ? "Đang nối với một bảng Base: mỗi câu trả lời mới tự thành một dòng." : "Chưa nối với Base."}
+        </p>
+        <button
+          type="button"
+          disabled={responses.length === 0}
+          onClick={() => exportResponses(form, responses)}
+          className={`${btn} border border-slate-200 bg-white text-slate-800 hover:bg-slate-50`}
+        >
+          Xuất Excel (CSV)
+        </button>
+      </div>
+      {linked ? (
+        <button type="button" disabled={link.isPending} onClick={() => save("")} className={`${btn} border border-slate-200 bg-white text-slate-800`}>
+          Bỏ nối
+        </button>
+      ) : (
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <select aria-label="Chọn Base" className={select} value={baseId} onChange={(e) => { setBaseId(e.target.value); setTableId(""); }}>
+            <option value="">Chọn Base…</option>
+            {bases.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+          <select aria-label="Chọn bảng" className={select} value={tableId} disabled={!baseId} onChange={(e) => setTableId(e.target.value)}>
+            <option value="">Chọn bảng…</option>
+            {tables.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <button type="button" disabled={!tableId || link.isPending} onClick={() => save(tableId)} className={`${btn} bg-slate-900 text-white`}>
+            Nối với Base
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

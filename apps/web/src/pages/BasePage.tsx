@@ -11,16 +11,20 @@ import {
   useFields,
   useTables,
   useUpdateRecord,
+  useUpdateView,
   useViewRecords,
   useViews,
   type BaseRecord,
   type Field,
   type FieldType,
   type View,
+  type ViewFilter,
+  type ViewSort,
 } from "../lib/base";
 import { FieldCell, fieldCellText, FieldFormInput, SubmitButton } from "../components/Field";
 import { IconChevronLeft, IconBase, IconPlus } from "../components/Icons";
-import { Tabs } from "../components/motion";
+import { EmptyState, Tabs } from "../components/motion";
+import { toast } from "sonner";
 import { usePrompt } from "../components/PromptModal";
 
 const FIELD_TYPE_OPTIONS: { value: FieldType; label: string }[] = [
@@ -52,6 +56,48 @@ function useIsMobile(breakpoint = 768) {
     return () => mq.removeEventListener("change", onChange);
   }, [breakpoint]);
   return isMobile;
+}
+
+/** A view's loaded rows (undefined while the first page loads), narrowed by the search box. */
+function useRows(viewId: string, fields: Field[], search: string) {
+  const q = useViewRecords(viewId);
+  const needle = search.trim().toLowerCase();
+  const rows = useMemo(() => {
+    const all = q.data?.pages.flat();
+    if (!all || !needle) return all;
+    // shortcut: searches the rows already loaded, not the whole table; add a server-side search when tables grow past a few pages.
+    return all.filter((r) => fields.some((f) => fieldCellText(r.data[f.id]).toLowerCase().includes(needle)));
+  }, [q.data, fields, needle]);
+  return { q, rows };
+}
+
+function RowsFooter({ q, empty }: { q: ReturnType<typeof useViewRecords>; empty: boolean }) {
+  return (
+    <>
+      {empty && <p className="px-3 py-6 text-center text-xs text-gray-400">Không có dòng nào.</p>}
+      {q.hasNextPage && (
+        <button
+          type="button"
+          onClick={() => void q.fetchNextPage()}
+          disabled={q.isFetchingNextPage}
+          className="press touch-target-row mx-2 mb-2 rounded border border-gray-300 px-3 py-1 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+        >
+          {q.isFetchingNextPage ? "Đang tải..." : "Tải thêm dòng"}
+        </button>
+      )}
+    </>
+  );
+}
+
+function RowsError({ q }: { q: ReturnType<typeof useViewRecords> }) {
+  return (
+    <EmptyState
+      compact
+      title="Không tải được dữ liệu"
+      description="Kiểm tra kết nối rồi thử lại."
+      action={{ label: "Thử lại", onClick: () => void q.refetch() }}
+    />
+  );
 }
 
 export function BasePage() {
@@ -194,6 +240,8 @@ function TableView({ tableId }: { tableId: string }) {
   const createField = useCreateField(tableId);
   const [viewId, setViewId] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
+  const [search, setSearch] = useState("");
   const isMobile = useIsMobile();
   const { ask, modal } = usePrompt();
 
@@ -240,6 +288,17 @@ function TableView({ tableId }: { tableId: string }) {
         >
           Biểu mẫu
         </button>
+        {view?.type === "GRID" && !showForm && (
+          <button
+            type="button"
+            className={`press touch-target-row shrink-0 whitespace-nowrap px-2 md:min-h-0 md:px-0 ${showOptions ? "font-semibold text-slate-900" : "text-gray-500 hover:text-gray-800"}`}
+            onClick={() => setShowOptions((s) => !s)}
+          >
+            Lọc, sắp xếp
+            {(view.config.filters?.length ?? 0) + (view.config.sorts?.length ?? 0) > 0 &&
+              ` (${(view.config.filters?.length ?? 0) + (view.config.sorts?.length ?? 0)})`}
+          </button>
+        )}
         <div className="ml-auto flex shrink-0 gap-2">
           <button
             type="button"
@@ -268,15 +327,30 @@ function TableView({ tableId }: { tableId: string }) {
         </div>
       </div>
 
+      {view && fields && showOptions && view.type === "GRID" && !showForm && (
+        <ViewOptions key={view.id} view={view} fields={fields} tableId={tableId} onClose={() => setShowOptions(false)} />
+      )}
+      {view && !showForm && view.type === "GRID" && (
+        <div className="border-b border-gray-200 bg-white px-3 py-1.5">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm trong các dòng đã tải..."
+            aria-label="Tìm dòng"
+            className="input-mobile-safe w-full rounded-lg border border-gray-200 px-3 py-1 text-sm md:h-8 md:w-64"
+          />
+        </div>
+      )}
       {view && fields && (
         showForm ? (
           <FormView view={view} fields={fields} tableId={tableId} />
         ) : view.type === "KANBAN" ? (
           <KanbanBoard view={view} fields={fields} tableId={tableId} />
         ) : isMobile ? (
-          <MobileCardView view={view} fields={fields} tableId={tableId} />
+          <MobileCardView view={view} fields={fields} tableId={tableId} search={search} />
         ) : (
-          <GridView view={view} fields={fields} tableId={tableId} />
+          <GridView view={view} fields={fields} tableId={tableId} search={search} />
         )
       )}
     </div>
@@ -284,8 +358,8 @@ function TableView({ tableId }: { tableId: string }) {
 }
 
 /** Virtualized Grid view — renders only the rows that are actually visible. */
-function GridView({ view, fields, tableId }: { view: View; fields: Field[]; tableId: string }) {
-  const { data: rows } = useViewRecords(view.id);
+function GridView({ view, fields, tableId, search }: { view: View; fields: Field[]; tableId: string; search: string }) {
+  const { q, rows } = useRows(view.id, fields, search);
   const createRecord = useCreateRecord(view.id, tableId);
   const updateRecord = useUpdateRecord(view.id);
   const parentRef = useRef<HTMLDivElement>(null);
@@ -311,6 +385,7 @@ function GridView({ view, fields, tableId }: { view: View; fields: Field[]; tabl
   const paddingBottom =
     virtualRows.length > 0 ? rowVirtualizer.getTotalSize() - virtualRows[virtualRows.length - 1].end : 0;
 
+  if (q.isError) return <RowsError q={q} />;
   if (!rows) {
     return (
       <div className="min-h-0 flex-1 overflow-auto">
@@ -393,6 +468,7 @@ function GridView({ view, fields, tableId }: { view: View; fields: Field[]; tabl
           )}
         </tbody>
       </table>
+      <RowsFooter q={q} empty={items.length === 0} />
       <button
         className="press m-2 rounded border border-dashed border-gray-300 px-3 py-1 text-sm text-gray-500 hover:bg-gray-50"
         onClick={() => createRecord.mutate({})}
@@ -405,8 +481,8 @@ function GridView({ view, fields, tableId }: { view: View; fields: Field[]; tabl
 }
 
 /** Mobile (<768px) feed layout — one stacked card per record instead of a table. */
-function MobileCardView({ view, fields, tableId }: { view: View; fields: Field[]; tableId: string }) {
-  const { data: rows } = useViewRecords(view.id);
+function MobileCardView({ view, fields, tableId, search }: { view: View; fields: Field[]; tableId: string; search: string }) {
+  const { q, rows } = useRows(view.id, fields, search);
   const createRecord = useCreateRecord(view.id, tableId);
   const updateRecord = useUpdateRecord(view.id);
   const primary = fields.find((f) => f.is_primary) ?? fields[0];
@@ -419,6 +495,7 @@ function MobileCardView({ view, fields, tableId }: { view: View; fields: Field[]
     (rows ?? []).forEach((r) => seenIdsRef.current.add(r.id));
   }, [rows]);
 
+  if (q.isError) return <RowsError q={q} />;
   if (!rows) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -473,6 +550,7 @@ function MobileCardView({ view, fields, tableId }: { view: View; fields: Field[]
           );
         })}
       </div>
+      <RowsFooter q={q} empty={rows.length === 0} />
       <button
         type="button"
         className="press touch-target-row mt-3 w-full rounded border border-dashed border-gray-300 py-2 text-sm text-gray-500 hover:bg-gray-50"
@@ -523,7 +601,7 @@ function FormView({ view, fields, tableId }: { view: View; fields: Field[]; tabl
 }
 
 function KanbanBoard({ view, fields, tableId }: { view: View; fields: Field[]; tableId: string }) {
-  const { data: rows } = useViewRecords(view.id);
+  const { q, rows } = useRows(view.id, fields, "");
   const createRecord = useCreateRecord(view.id, tableId);
   const updateRecord = useUpdateRecord(view.id);
   const groupField = fields.find((f) => f.id === view.config.group_by_field_id);
@@ -553,6 +631,7 @@ function KanbanBoard({ view, fields, tableId }: { view: View; fields: Field[]; t
     updateRecord.mutate({ recordId, data: { [groupField!.id]: colId || null } });
   }
 
+  if (q.isError) return <RowsError q={q} />;
   if (!rows) {
     return (
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-3 safe-bottom-nav">
@@ -640,6 +719,11 @@ function KanbanBoard({ view, fields, tableId }: { view: View; fields: Field[]; t
           </div>
         );
       })}
+      {q.hasNextPage && (
+        <div className="md:self-start">
+          <RowsFooter q={q} empty={false} />
+        </div>
+      )}
     </div>
   );
 }
@@ -694,6 +778,200 @@ function KanbanCard({
           ))}
         </select>
       </label>
+    </div>
+  );
+}
+
+const OP_LABELS: Record<string, string> = {
+  contains: "chứa",
+  eq: "bằng",
+  ne: "khác",
+  gt: "lớn hơn",
+  lt: "nhỏ hơn",
+  is_empty: "đang trống",
+  is_not_empty: "có dữ liệu",
+};
+
+function opsFor(type: FieldType): string[] {
+  switch (type) {
+    case "NUMBER":
+    case "DATE":
+    case "DATETIME":
+      return ["eq", "ne", "gt", "lt", "is_empty", "is_not_empty"];
+    case "SINGLE_SELECT":
+      return ["eq", "ne", "is_empty", "is_not_empty"];
+    case "BOOLEAN":
+      return ["eq"];
+    default:
+      return ["contains", "eq", "ne", "is_empty", "is_not_empty"];
+  }
+}
+
+const ruleInput = "input-mobile-safe w-full rounded-lg border border-gray-300 bg-white px-2 py-1 text-sm md:h-8 md:w-auto";
+
+function FilterValue({ field, value, onChange }: { field: Field; value: unknown; onChange: (v: unknown) => void }) {
+  const label = `Giá trị lọc cho ${field.name}`;
+  if (field.type === "SINGLE_SELECT" || field.type === "MULTI_SELECT") {
+    return (
+      <select aria-label={label} className={ruleInput} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Chọn...</option>
+        {(field.config.options ?? []).map((o) => (
+          <option key={o.id} value={o.id}>{o.name}</option>
+        ))}
+      </select>
+    );
+  }
+  if (field.type === "BOOLEAN") {
+    return (
+      <select aria-label={label} className={ruleInput} value={String(value ?? true)} onChange={(e) => onChange(e.target.value === "true")}>
+        <option value="true">Đúng</option>
+        <option value="false">Sai</option>
+      </select>
+    );
+  }
+  const type = field.type === "NUMBER" ? "number" : field.type === "DATE" || field.type === "DATETIME" ? "date" : "text";
+  return (
+    <input
+      aria-label={label}
+      type={type}
+      className={ruleInput}
+      value={String(value ?? "")}
+      onChange={(e) => onChange(type === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)}
+    />
+  );
+}
+
+/** Filters and sorts of a grid view, saved on the view so everyone opening it sees the same rows. */
+function ViewOptions({ view, fields, tableId, onClose }: { view: View; fields: Field[]; tableId: string; onClose: () => void }) {
+  const update = useUpdateView(tableId);
+  const [filters, setFilters] = useState<ViewFilter[]>(view.config.filters ?? []);
+  const [sorts, setSorts] = useState<ViewSort[]>(view.config.sorts ?? []);
+  const byId = new Map(fields.map((f) => [f.id, f]));
+  const first = fields[0];
+
+  const setFilter = (i: number, patch: Partial<ViewFilter>) =>
+    setFilters((fs) => fs.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+  const setSort = (i: number, patch: Partial<ViewSort>) =>
+    setSorts((ss) => ss.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+
+  const save = () => {
+    const done = filters.filter((f) => byId.has(f.field_id) && (f.op.startsWith("is_") || (f.value !== "" && f.value != null)));
+    update.mutate(
+      { viewId: view.id, name: view.name, config: { ...view.config, filters: done, sorts } },
+      {
+        onSuccess: () => {
+          toast.success("Đã lưu bộ lọc cho chế độ xem này");
+          onClose();
+        },
+      },
+    );
+  };
+
+  return (
+    <div className="space-y-3 border-b border-gray-200 bg-gray-50 px-3 py-3 text-sm">
+      <div>
+        <div className="mb-1 text-xs font-semibold text-gray-500">Lọc dòng</div>
+        {filters.length === 0 && <p className="text-xs text-gray-400">Chưa có điều kiện nào.</p>}
+        <div className="space-y-2">
+          {filters.map((f, i) => {
+            const field = byId.get(f.field_id) ?? first;
+            return (
+              <div key={i} className="flex flex-col gap-1.5 rounded-lg border border-gray-200 bg-white p-2 md:flex-row md:items-center md:border-0 md:bg-transparent md:p-0">
+                <select
+                  aria-label="Trường lọc"
+                  className={ruleInput}
+                  value={f.field_id}
+                  onChange={(e) => {
+                    const nf = byId.get(e.target.value);
+                    setFilter(i, { field_id: e.target.value, op: nf ? opsFor(nf.type)[0] : "eq", value: "" });
+                  }}
+                >
+                  {fields.map((x) => (
+                    <option key={x.id} value={x.id}>{x.name}</option>
+                  ))}
+                </select>
+                <select aria-label="Phép so sánh" className={ruleInput} value={f.op} onChange={(e) => setFilter(i, { op: e.target.value })}>
+                  {opsFor(field.type).map((op) => (
+                    <option key={op} value={op}>{OP_LABELS[op]}</option>
+                  ))}
+                </select>
+                {!f.op.startsWith("is_") && <FilterValue field={field} value={f.value} onChange={(v) => setFilter(i, { value: v })} />}
+                <button
+                  type="button"
+                  onClick={() => setFilters((fs) => fs.filter((_, j) => j !== i))}
+                  className="touch-target-row self-start px-2 text-xs text-red-600 md:min-h-0 md:self-auto"
+                >
+                  Bỏ
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        {first && (
+          <button
+            type="button"
+            onClick={() => setFilters((fs) => [...fs, { field_id: first.id, op: opsFor(first.type)[0], value: "" }])}
+            className="touch-target-row mt-1 text-xs font-semibold text-slate-900 md:min-h-0"
+          >
+            + Thêm điều kiện
+          </button>
+        )}
+      </div>
+
+      <div>
+        <div className="mb-1 text-xs font-semibold text-gray-500">Sắp xếp</div>
+        {sorts.length === 0 && <p className="text-xs text-gray-400">Theo thứ tự tạo.</p>}
+        <div className="space-y-2">
+          {sorts.map((s, i) => (
+            <div key={i} className="flex flex-col gap-1.5 rounded-lg border border-gray-200 bg-white p-2 md:flex-row md:items-center md:border-0 md:bg-transparent md:p-0">
+              <select aria-label="Trường sắp xếp" className={ruleInput} value={s.field_id} onChange={(e) => setSort(i, { field_id: e.target.value })}>
+                {fields.map((x) => (
+                  <option key={x.id} value={x.id}>{x.name}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Chiều sắp xếp"
+                className={ruleInput}
+                value={s.direction}
+                onChange={(e) => setSort(i, { direction: e.target.value as ViewSort["direction"] })}
+              >
+                <option value="asc">Tăng dần</option>
+                <option value="desc">Giảm dần</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setSorts((ss) => ss.filter((_, j) => j !== i))}
+                className="touch-target-row self-start px-2 text-xs text-red-600 md:min-h-0 md:self-auto"
+              >
+                Bỏ
+              </button>
+            </div>
+          ))}
+        </div>
+        {first && (
+          <button
+            type="button"
+            onClick={() => setSorts((ss) => [...ss, { field_id: first.id, direction: "asc" }])}
+            className="touch-target-row mt-1 text-xs font-semibold text-slate-900 md:min-h-0"
+          >
+            + Thêm cách sắp xếp
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" onClick={onClose} className="touch-target-row rounded-lg border border-gray-300 bg-white px-3 py-1 text-xs md:min-h-0">
+          Huỷ
+        </button>
+        <button
+          type="button"
+          onClick={save}
+          disabled={update.isPending}
+          className="touch-target-row rounded-lg bg-slate-900 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50 md:min-h-0"
+        >
+          {update.isPending ? "Đang lưu..." : "Lưu cho chế độ xem này"}
+        </button>
+      </div>
     </div>
   );
 }
