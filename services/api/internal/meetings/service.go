@@ -25,6 +25,7 @@ type Service struct {
 	store      *store
 	wsm        WorkspaceMembers
 	liveKitURL string // public ws(s):// URL handed to clients
+	apiURL     string // http(s):// URL of LiveKit's RoomService, for host controls
 	apiKey     string
 	apiSecret  string
 	tokenTTL   time.Duration
@@ -46,13 +47,27 @@ func (s *Service) CreateMeeting(ctx context.Context, title string) (Meeting, err
 }
 
 func (s *Service) ListMeetings(ctx context.Context) ([]Meeting, error) {
-	return s.store.list(ctx, reqctx.TenantID(ctx))
+	return s.store.list(ctx, reqctx.TenantID(ctx), reqctx.UserID(ctx))
 }
 
-// assertAccess checks the meeting exists in the caller's tenant. Returns
-// NotFound (never Forbidden) if not, so tenant scoping never leaks existence.
+var errNotInvited = apperr.Forbidden.WithMessage("Bạn không có trong danh sách mời của cuộc họp này")
+
+// assertAccess loads a meeting of the caller's tenant (NotFound otherwise) and lets in only the
+// one who started it, the invitees of its calendar event, or everyone for a company-wide event.
 func (s *Service) assertAccess(ctx context.Context, meetingID string) (Meeting, error) {
-	return s.store.byID(ctx, reqctx.TenantID(ctx), meetingID)
+	tid, me := reqctx.TenantID(ctx), reqctx.UserID(ctx)
+	m, err := s.store.byID(ctx, tid, meetingID)
+	if err != nil {
+		return Meeting{}, err
+	}
+	ok, err := s.store.mayJoin(ctx, tid, meetingID, me)
+	if err != nil {
+		return Meeting{}, apperr.Internal.WithCause(err)
+	}
+	if !ok {
+		return Meeting{}, errNotInvited
+	}
+	return m, nil
 }
 
 func (s *Service) IssueToken(ctx context.Context, meetingID string) (TokenDTO, error) {
@@ -64,7 +79,13 @@ func (s *Service) IssueToken(ctx context.Context, meetingID string) (TokenDTO, e
 		return TokenDTO{}, errNoVideo
 	}
 	identity := reqctx.UserID(ctx)
-	tok, err := mintLiveKitJWT(s.apiKey, s.apiSecret, m.RoomName, identity, identity, s.ttl())
+	name, err := s.store.label(ctx, m.TenantID, identity)
+	if err != nil || name == "" {
+		name = identity
+	}
+	tok, err := mintLiveKitJWT(s.apiKey, s.apiSecret, identity, name, s.ttl(), map[string]any{
+		"room": m.RoomName, "roomJoin": true, "canPublish": true, "canSubscribe": true, "canPublishData": true,
+	})
 	if err != nil {
 		return TokenDTO{}, apperr.Internal.WithCause(err)
 	}

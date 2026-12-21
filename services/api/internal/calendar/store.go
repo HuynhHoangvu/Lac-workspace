@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lark-platform/api/shared/apperr"
@@ -31,6 +32,9 @@ type Event struct {
 	Reminders   []int32
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	CompanyWide bool
+	RoomID      string // confirmed room booking tied to the event, if any
+	RoomName    string
 }
 
 type Attendee struct {
@@ -50,17 +54,21 @@ type eventRow struct {
 }
 
 const eventCols = `e.id, e.tenant_id, e.organizer_id, e.title, e.description, e.location, e.start_at, e.end_at,
-	e.all_day, e.timezone, e.recurrence, e.exdates, e.visibility, e.meeting_id, e.reminders, e.created_at, e.updated_at`
+	e.all_day, e.timezone, e.recurrence, e.exdates, e.visibility, e.meeting_id, e.reminders, e.created_at, e.updated_at, e.company_wide,
+	COALESCE((SELECT b.room_id FROM room_bookings b WHERE b.event_id = e.id AND b.status = 'confirmed'), ''),
+	COALESCE((SELECT r.name FROM room_bookings b JOIN meeting_rooms r ON r.id = b.room_id
+		WHERE b.event_id = e.id AND b.status = 'confirmed'), '')`
 
 func scanEvent(row pgx.Row, extra ...any) (Event, error) {
 	var e Event
 	dst := append([]any{&e.ID, &e.TenantID, &e.OrganizerID, &e.Title, &e.Description, &e.Location, &e.StartAt, &e.EndAt,
-		&e.AllDay, &e.Timezone, &e.Recurrence, &e.Exdates, &e.Visibility, &e.MeetingID, &e.Reminders, &e.CreatedAt, &e.UpdatedAt}, extra...)
+		&e.AllDay, &e.Timezone, &e.Recurrence, &e.Exdates, &e.Visibility, &e.MeetingID, &e.Reminders, &e.CreatedAt, &e.UpdatedAt,
+		&e.CompanyWide, &e.RoomID, &e.RoomName}, extra...)
 	err := row.Scan(dst...)
 	return e, err
 }
 
-func (s *store) insert(ctx context.Context, e Event, invitees []string) error {
+func (s *store) insert(ctx context.Context, e Event, invitees []string, roomID string) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -68,10 +76,10 @@ func (s *store) insert(ctx context.Context, e Event, invitees []string) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO calendar_events (id, tenant_id, organizer_id, title, description, location, start_at, end_at,
-			all_day, timezone, recurrence, visibility, meeting_id, reminders)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+			all_day, timezone, recurrence, visibility, meeting_id, reminders, company_wide)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
 		e.ID, e.TenantID, e.OrganizerID, e.Title, e.Description, e.Location, e.StartAt, e.EndAt,
-		e.AllDay, e.Timezone, e.Recurrence, e.Visibility, e.MeetingID, e.Reminders); err != nil {
+		e.AllDay, e.Timezone, e.Recurrence, e.Visibility, e.MeetingID, e.Reminders, e.CompanyWide); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -82,7 +90,38 @@ func (s *store) insert(ctx context.Context, e Event, invitees []string) error {
 	if err := addAttendees(ctx, tx, e.ID, e.TenantID, invitees); err != nil {
 		return err
 	}
+	if err := bookRoom(ctx, tx, e, roomID, len(invitees)+1); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
+}
+
+// bookRoom ties the event's room booking to the event's current time: the old booking goes, a
+// new one is made, so moving the event moves the room and the no-overlap constraint still holds.
+func bookRoom(ctx context.Context, tx pgx.Tx, e Event, roomID string, people int) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM room_bookings WHERE event_id = $1`, e.ID); err != nil {
+		return err
+	}
+	if roomID == "" {
+		return nil
+	}
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO room_bookings (tenant_id, room_id, user_id, user_name, title, start_time, end_time, attendee_count, event_id)
+		SELECT $1, r.id, u.id, COALESCE(u.display_name, ''), $4, $5, $6, $7, $8
+		FROM meeting_rooms r, users u
+		WHERE r.id = $2 AND r.tenant_id = $1 AND r.status = 'available' AND u.id = $3`,
+		e.TenantID, roomID, e.OrganizerID, e.Title, e.StartAt, e.EndAt, people, e.ID)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23P01" {
+		return apperr.Conflict.WithMessage("Phòng họp đã có người đặt trong giờ này")
+	}
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.Validation.WithFields(map[string]any{"room_id": "no such room, or it is not available"})
+	}
+	return nil
 }
 
 func addAttendees(ctx context.Context, tx pgx.Tx, eventID, tenantID string, users []string) error {
@@ -98,7 +137,7 @@ func addAttendees(ctx context.Context, tx pgx.Tx, eventID, tenantID string, user
 
 // update replaces the editable fields and the invitee set; returns the users
 // that were newly added.
-func (s *store) update(ctx context.Context, e Event, invitees []string) (added []string, err error) {
+func (s *store) update(ctx context.Context, e Event, invitees []string, roomID string) (added []string, err error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -106,10 +145,10 @@ func (s *store) update(ctx context.Context, e Event, invitees []string) (added [
 	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `
 		UPDATE calendar_events SET title=$3, description=$4, location=$5, start_at=$6, end_at=$7, all_day=$8,
-			timezone=$9, recurrence=$10, exdates=$11, visibility=$12, meeting_id=$13, reminders=$14, updated_at=now()
+			timezone=$9, recurrence=$10, exdates=$11, visibility=$12, meeting_id=$13, reminders=$14, company_wide=$15, updated_at=now()
 		WHERE id=$1 AND tenant_id=$2`,
 		e.ID, e.TenantID, e.Title, e.Description, e.Location, e.StartAt, e.EndAt, e.AllDay,
-		e.Timezone, e.Recurrence, e.Exdates, e.Visibility, e.MeetingID, e.Reminders); err != nil {
+		e.Timezone, e.Recurrence, e.Exdates, e.Visibility, e.MeetingID, e.Reminders, e.CompanyWide); err != nil {
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `
@@ -128,6 +167,9 @@ func (s *store) update(ctx context.Context, e Event, invitees []string) (added [
 		return nil, err
 	}
 	if err := addAttendees(ctx, tx, e.ID, e.TenantID, added); err != nil {
+		return nil, err
+	}
+	if err := bookRoom(ctx, tx, e, roomID, len(invitees)+1); err != nil {
 		return nil, err
 	}
 	return added, tx.Commit(ctx)
@@ -259,6 +301,15 @@ func (s *store) reminderCandidates(ctx context.Context, now time.Time, horizon t
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// activeMembers lists everyone in the workspace, for company-wide meetings.
+func (s *store) activeMembers(ctx context.Context, tid string) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT user_id FROM memberships WHERE tenant_id=$1 AND status='active'`, tid)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // userNames resolves display names for free/busy responses.

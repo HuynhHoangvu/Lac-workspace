@@ -1,6 +1,7 @@
 package meetings
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -50,8 +51,49 @@ func (h *handler) token(w http.ResponseWriter, r *http.Request) {
 	httpx.OK(w, tok)
 }
 
+func (h *handler) room(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.Room(r.Context(), chi.URLParam(r, "meetingID"))
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, out)
+}
+
+type participantReq struct {
+	Identity string `json:"identity" validate:"required,max=64"`
+}
+
+// participant runs a host action on one person in the room.
+func (h *handler) participant(act func(*Service, context.Context, string, string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in participantReq
+		if err := httpx.Decode(r, &in); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		if err := act(h.svc, r.Context(), chi.URLParam(r, "meetingID"), in.Identity); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		httpx.NoContent(w)
+	}
+}
+
+func (h *handler) end(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.End(r.Context(), chi.URLParam(r, "meetingID")); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
+}
+
 func (h *handler) routes(r chi.Router) {
 	r.Get("/", h.list)
 	r.Post("/", h.create)
+	r.Get("/{meetingID}", h.room)
 	r.Post("/{meetingID}/token", h.token)
+	r.Post("/{meetingID}/mute", h.participant((*Service).Mute))
+	r.Post("/{meetingID}/remove", h.participant((*Service).Remove))
+	r.Post("/{meetingID}/end", h.end)
 }

@@ -38,10 +38,19 @@ func (s *store) create(ctx context.Context, m Meeting) (Meeting, error) {
 	return m, nil
 }
 
-func (s *store) list(ctx context.Context, tenantID string) ([]Meeting, error) {
+// mayJoinSQL: the caller (parameter u) started the meeting, is invited to a calendar event that uses it,
+// or that event is open to the whole company.
+func mayJoinSQL(u string) string {
+	return `(m.created_by = ` + u + ` OR EXISTS (
+	SELECT 1 FROM calendar_events e WHERE e.tenant_id = m.tenant_id AND e.meeting_id = m.id
+	  AND (e.company_wide OR EXISTS (SELECT 1 FROM calendar_attendees a WHERE a.event_id = e.id AND a.user_id = ` + u + `))))`
+}
+
+// list returns the meetings the user may join.
+func (s *store) list(ctx context.Context, tenantID, userID string) ([]Meeting, error) {
 	rows, err := s.db.Query(ctx,
 		`SELECT id, tenant_id, created_by, title, room_name, status, created_at, ended_at
-		 FROM meetings WHERE tenant_id = $1 ORDER BY created_at DESC`, tenantID)
+		 FROM meetings m WHERE tenant_id = $1 AND `+mayJoinSQL("$2")+` ORDER BY created_at DESC`, tenantID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -67,4 +76,25 @@ func (s *store) byID(ctx context.Context, tenantID, meetingID string) (Meeting, 
 		return Meeting{}, apperr.NotFound
 	}
 	return m, err
+}
+
+func (s *store) mayJoin(ctx context.Context, tenantID, meetingID, userID string) (bool, error) {
+	var ok bool
+	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM meetings m WHERE m.tenant_id = $1 AND m.id = $2 AND `+mayJoinSQL("$3")+`)`,
+		tenantID, meetingID, userID).Scan(&ok)
+	return ok, err
+}
+
+// label is the name others see in the room: "Name · Department".
+func (s *store) label(ctx context.Context, tenantID, userID string) (string, error) {
+	var name, dept string
+	err := s.db.QueryRow(ctx, `
+		SELECT COALESCE(u.display_name, ''), COALESCE((SELECT d.name FROM department_members dm
+			JOIN departments d ON d.id = dm.department_id
+			WHERE dm.tenant_id = $1 AND dm.user_id = u.id ORDER BY dm.role = 'MEMBER', d.name LIMIT 1), '')
+		FROM users u WHERE u.id = $2`, tenantID, userID).Scan(&name, &dept)
+	if dept != "" {
+		name += " · " + dept
+	}
+	return name, err
 }
