@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { Drawer } from "vaul";
 import { toast } from "sonner";
+import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../lib/api";
 import { useMyAccess } from "../lib/admin";
 import { PendingRow } from "../components/attendance/PendingRow";
@@ -79,6 +80,10 @@ export function AttendancePage() {
   const clock = useClock();
   const [tab, setTab] = useState<"today" | "month" | "review">("today");
   const { reviewer } = useMyAccess();
+  const linkedTab = useSearchParams()[0].get("tab"); // a notification asked for the review list
+  useEffect(() => {
+    if (linkedTab === "review" && reviewer) setTab("review");
+  }, [linkedTab, reviewer]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [pendingFix, setPendingFix] = useState<{ kind: "in" | "out"; fix: Fix } | null>(null);
 

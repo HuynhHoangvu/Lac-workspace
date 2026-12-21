@@ -1,6 +1,7 @@
 package notifications
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -10,9 +11,14 @@ import (
 	"github.com/lark-platform/api/internal/authz"
 )
 
-type Deps struct{ DB *pgxpool.Pool }
+type Deps struct {
+	DB *pgxpool.Pool
+	// Live, when set, tells these people's open apps to refresh the bell now.
+	Live  func(ctx context.Context, tenantID string, userIDs []string)
+	VAPID VAPID
+}
 
-func New(d Deps) *Service { return &Service{store: &store{db: d.DB}} }
+func New(d Deps) *Service { return &Service{store: &store{db: d.DB}, live: d.Live, vapid: d.VAPID} }
 
 type module struct {
 	svc     *Service

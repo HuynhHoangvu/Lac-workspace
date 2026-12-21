@@ -25,6 +25,8 @@ type Envelope struct {
 	// ExceptUser is dropped before sending to clients; used only for routing
 	// (e.g. don't echo a typing indicator back to its author).
 	ExceptUser string `json:"-"`
+	// ToUsers sends to these people's connections instead of a conversation.
+	ToUsers []string `json:"to_users,omitempty"`
 }
 
 type conn struct {
@@ -49,6 +51,7 @@ func NewHub(rdb *redis.Client) *Hub {
 // Run subscribes to Redis and routes incoming envelopes to local connections
 // until ctx is cancelled.
 func (h *Hub) Run(ctx context.Context) {
+	go h.runPresence(ctx)
 	sub := h.rdb.Subscribe(ctx, redisChannel)
 	defer func() { _ = sub.Close() }()
 	ch := sub.Channel()
@@ -96,13 +99,27 @@ func (h *Hub) Publish(ctx context.Context, e Envelope) {
 func (h *Hub) routeLocal(e Envelope) {
 	// Strip routing-only fields before the client sees the frame.
 	out := e
-	out.ExceptUser = ""
+	out.ExceptUser, out.ToUsers = "", nil
 	b, err := json.Marshal(out)
 	if err != nil {
 		return
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	if len(e.ToUsers) > 0 {
+		for _, uid := range e.ToUsers {
+			for c := range h.byUser[uid] {
+				if c.tenantID != e.TenantID {
+					continue
+				}
+				select {
+				case c.send <- b:
+				default:
+				}
+			}
+		}
+		return
+	}
 	for c := range h.byConv[e.ConversationID] {
 		if e.ExceptUser != "" && c.userID == e.ExceptUser {
 			continue
@@ -115,6 +132,7 @@ func (h *Hub) routeLocal(e Envelope) {
 }
 
 func (h *Hub) add(c *conn, convIDs []string) {
+	go h.markOnline(c.tenantID, c.userID)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.byUser[c.userID] == nil {
@@ -137,6 +155,7 @@ func (h *Hub) remove(c *conn) {
 		delete(set, c)
 		if len(set) == 0 {
 			delete(h.byUser, c.userID)
+			go h.markOffline(c.tenantID, c.userID)
 		}
 	}
 	for id := range c.convs {
@@ -191,4 +210,9 @@ func (h *Hub) detach(convID string, userIDs []string) {
 	if len(h.byConv[convID]) == 0 {
 		delete(h.byConv, convID)
 	}
+}
+
+// NotifyUsers tells these people's open apps that the bell has something new.
+func (h *Hub) NotifyUsers(ctx context.Context, tenantID string, userIDs []string) {
+	h.Publish(ctx, Envelope{Type: "notification.new", TenantID: tenantID, ToUsers: userIDs})
 }

@@ -51,6 +51,65 @@ func (h *handler) routes(r chi.Router) {
 	r.Get("/devices", h.listDevices)
 	r.Post("/devices", h.registerDevice)
 	r.Delete("/devices/{deviceID}", h.revokeDevice)
+	r.Get("/push-key", h.pushKey)
+	r.Get("/announcements", h.announcements)
+	r.Post("/announcements", h.announce)
+	r.Get("/announcements/{annID}", h.announcement)
+	r.Post("/announcements/{annID}/ack", h.ack)
+	r.Post("/announcements/{annID}/remind", h.remind)
+}
+
+func (h *handler) pushKey(w http.ResponseWriter, r *http.Request) {
+	httpx.OK(w, map[string]string{"public_key": h.svc.PushKey()})
+}
+
+func (h *handler) announcements(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.Announcements(r.Context(), r.URL.Query().Get("box"))
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, out)
+}
+
+func (h *handler) announce(w http.ResponseWriter, r *http.Request) {
+	var in AnnounceInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	a, err := h.svc.Announce(r.Context(), in)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.Created(w, a)
+}
+
+func (h *handler) announcement(w http.ResponseWriter, r *http.Request) {
+	a, err := h.svc.Announcement(r.Context(), chi.URLParam(r, "annID"))
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, a)
+}
+
+func (h *handler) ack(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.Ack(r.Context(), chi.URLParam(r, "annID")); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
+}
+
+func (h *handler) remind(w http.ResponseWriter, r *http.Request) {
+	n, err := h.svc.Remind(r.Context(), chi.URLParam(r, "annID"))
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, map[string]int{"reminded": n})
 }
 
 func (h *handler) preferences(w http.ResponseWriter, r *http.Request) {

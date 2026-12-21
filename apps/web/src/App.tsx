@@ -17,6 +17,7 @@ const MeetingsPage = lazy(() => import("./pages/MeetingsPage").then((m) => ({ de
 const CopilotPage = lazy(() => import("./pages/CopilotPage").then((m) => ({ default: m.CopilotPage })));
 const CalendarPage = lazy(() => import("./pages/CalendarPage").then((m) => ({ default: m.CalendarPage })));
 const AttendancePage = lazy(() => import("./pages/AttendancePage").then((m) => ({ default: m.AttendancePage })));
+const AnnouncementsPage = lazy(() => import("./pages/AnnouncementsPage").then((m) => ({ default: m.AnnouncementsPage })));
 const ApprovalPage = lazy(() => import("./pages/ApprovalPage").then((m) => ({ default: m.ApprovalPage })));
 const FormsPage = lazy(() => import("./pages/FormsPage").then((m) => ({ default: m.FormsPage })));
 const MinutesPage = lazy(() => import("./pages/MinutesPage").then((m) => ({ default: m.MinutesPage })));
@@ -142,6 +143,7 @@ export function App() {
           <Route path="meetings" element={<PageFade><Product name="meetings"><MeetingsPage /></Product></PageFade>} />
           <Route path="calendar" element={<PageFade><Product name="calendar"><CalendarPage /></Product></PageFade>} />
           <Route path="attendance" element={<PageFade><Product name="attendance"><AttendancePage /></Product></PageFade>} />
+          <Route path="announcements" element={<PageFade><AnnouncementsPage /></PageFade>} />
           <Route path="approval" element={<PageFade><Product name="approval"><ApprovalPage /></Product></PageFade>} />
           <Route path="forms" element={<PageFade><Product name="forms"><FormsPage /></Product></PageFade>} />
           <Route path="minutes" element={<PageFade><Product name="minutes"><MinutesPage /></Product></PageFade>} />

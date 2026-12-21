@@ -7,7 +7,15 @@ import { msgKey, type Message } from "./chat";
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080") || window.location.origin;
 
 type Envelope = {
-  type: "message.created" | "message.updated" | "message.deleted" | "reaction" | "typing" | "read" | "members.changed";
+  type:
+    | "message.created"
+    | "message.updated"
+    | "message.deleted"
+    | "reaction"
+    | "typing"
+    | "read"
+    | "members.changed"
+    | "notification.new";
   conversation_id: string;
   data: unknown;
 };
@@ -57,6 +65,11 @@ export function useChatSocket() {
     };
 
     const apply = (env: Envelope) => {
+      if (env.type === "notification.new") {
+        void qc.invalidateQueries({ queryKey: ["notifications"] });
+        void qc.invalidateQueries({ queryKey: ["announcements"] });
+        return;
+      }
       const key = msgKey(env.conversation_id);
       if (env.type === "message.created") {
         const m = env.data as Message;

@@ -6,6 +6,7 @@ import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useAuth, useLogout } from "../lib/auth";
 import {
   IconMessage,
+  IconRadio,
   IconDocs,
   IconBase,
   IconMeetings,
@@ -43,7 +44,11 @@ import {
   useUnreadNotifications,
 	useNotificationPreferences,
 	useUpdateNotificationPreferences,
+  enablePushHere,
+  linkOf,
 } from "../lib/notifications";
+import { toast } from "sonner";
+import { useChatSocket } from "../lib/chatSocket";
 import { CopilotBubble } from "../components/CopilotBubble";
 import { Drawer } from "../components/motion";
 import { PageSkeleton } from "../components/PageSkeleton";
@@ -64,6 +69,7 @@ const mobileTabs: NavItem[] = [
 const coreDailyNav: NavItem[] = [
   { to: "/", label: "Bàn làm việc", icon: IconApps },
   { to: "/messenger", label: "Tin nhắn", icon: IconMessage, product: "chat" },
+  { to: "/announcements", label: "Thông báo chung", icon: IconRadio },
   { to: "/email", label: "Hộp thư", icon: IconEmail, product: "email" },
   { to: "/attendance", label: "Chấm công", icon: IconClock, product: "attendance" },
   { to: "/calendar", label: "Lịch & Cuộc họp", icon: IconCalendar, product: "calendar" },
@@ -138,6 +144,7 @@ export function Shell() {
 	const markAllRead = useMarkAllNotificationsRead();
 	const { data: notificationPreferences } = useNotificationPreferences(showNotifications);
 	const updateNotificationPreferences = useUpdateNotificationPreferences();
+	useChatSocket(); // one socket for the whole app: chat, live bell and online status
 	const [showNotificationSettings, setShowNotificationSettings] = useState(false);
   const activeWorkspace = workspaces?.find((w) => w.id === id);
   const isAdmin = isAdminRole(useMyRole());
@@ -335,6 +342,17 @@ export function Shell() {
                         <span>Cho phép thông báo đẩy trên thiết bị</span>
                         <input type="checkbox" checked={notificationPreferences.push_messages} onChange={(event) => updateNotificationPreferences.mutate({ ...notificationPreferences, push_messages: event.target.checked })} />
                       </label>
+                      <button
+                        type="button"
+                        className="min-h-[44px] w-full rounded-md border border-slate-200 px-2 py-1 text-left hover:bg-slate-50 md:min-h-0"
+                        onClick={() =>
+                          enablePushHere()
+                            .then((why) => (why ? toast.error(why) : toast.success("Thiết bị này sẽ nhận thông báo")))
+                            .catch(() => toast.error("Chưa bật được thông báo trên thiết bị này"))
+                        }
+                      >
+                        Nhận thông báo trên thiết bị này
+                      </button>
                       <label className="flex min-h-[44px] items-center justify-between gap-3 md:min-h-0">
                         <span>Email tổng hợp</span>
                         <select className="min-h-[44px] rounded-md border border-slate-200 bg-white px-2 py-1 md:min-h-0" value={notificationPreferences.email_digest} onChange={(event) => updateNotificationPreferences.mutate({ ...notificationPreferences, email_digest: event.target.value as "none" | "daily" | "weekly" })}>
@@ -353,11 +371,10 @@ export function Shell() {
                         className={`block min-h-[44px] w-full border-b border-slate-50 px-3 py-2.5 text-left hover:bg-slate-50 md:min-h-0 ${notification.read_at ? "bg-white" : "bg-blue-50/50"}`}
                         onClick={() => {
                           if (!notification.read_at) markRead.mutate(notification.id);
-                          const conversationId = notification.data?.conversation_id;
-                          if (conversationId) navigate(`/messenger?conversation=${encodeURIComponent(conversationId)}`);
-                          else if (notification.type.startsWith("calendar.")) {
-                            const eventId = notification.data?.event_id;
-                            navigate(eventId && notification.type !== "calendar.cancelled" ? `/calendar?event=${encodeURIComponent(eventId)}` : "/calendar");
+                          const link = linkOf(notification);
+                          if (link) {
+                            navigate(link);
+                            setShowNotifications(false);
                           }
                         }}
                       >

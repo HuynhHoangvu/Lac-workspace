@@ -8,8 +8,8 @@ import {
   useCreateConversation,
   useSearchMessages,
   type Conversation,
+  usePresence,
 } from "../lib/chat";
-import { useChatSocket } from "../lib/chatSocket";
 import { IconSearch, IconMessage, IconPlus } from "../components/Icons";
 import { ConversationView } from "../components/chat/ConversationView";
 import { PeoplePicker } from "../components/chat/PeoplePicker";
@@ -18,7 +18,6 @@ import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 export function MessengerPage() {
-  useChatSocket();
   const wsId = useActiveWorkspace((s) => s.id) ?? "";
   const { me } = useAuth();
   const role = useMyRole();
@@ -77,6 +76,7 @@ export function MessengerPage() {
   }, [members]);
 
   // Map each user to department name
+  const online = usePresence();
   const userDeptMap = useMemo(() => {
     const deptNameMap = new Map((departments ?? []).map((d) => [d.id, d.name]));
     const userMap = new Map<string, string>();
@@ -318,11 +318,14 @@ export function MessengerPage() {
                       }`}
                     >
                       <div
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold ${
+                        className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold ${
                           isChannel ? "bg-slate-900 text-white" : "bg-slate-200 text-slate-800"
                         }`}
                       >
                         {isChannel ? "#" : convTitle.slice(0, 2).toUpperCase()}
+                        {c.type === "DIRECT" && c.member_ids.some((id) => id !== me?.id && online.has(id)) && (
+                          <span aria-label="Đang hoạt động" className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
@@ -418,6 +421,7 @@ export function MessengerPage() {
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-white text-[11px] font-medium">
                               {m.display_name.slice(0, 2).toUpperCase()}
+                              {online.has(m.user_id) && <span aria-label="Đang hoạt động" className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />}
                             </div>
                             <div className="min-w-0">
                               <p className="truncate text-xs font-medium text-slate-900 flex items-center gap-1.5">

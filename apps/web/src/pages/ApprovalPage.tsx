@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   IconApproval,
@@ -35,6 +36,10 @@ export function ApprovalPage() {
 
   // Modals state
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  const linked = useSearchParams()[0].get("request"); // a notification opened this request
+  useEffect(() => {
+    if (linked) setSelectedRequestId(linked);
+  }, [linked]);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedDefId, setSelectedDefId] = useState<string | null>(null);
   const [editing, setEditing] = useState<ApprovalDefinition | "new" | null>(null);

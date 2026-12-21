@@ -168,3 +168,13 @@ export function useReact() {
       }),
   });
 }
+
+// Who in the workspace has the app open now (the server forgets a person ~90 s after they leave).
+export function usePresence() {
+  const { data } = useQuery({
+    queryKey: ["presence"],
+    queryFn: () => api<{ online: string[] }>("/presence"),
+    refetchInterval: 60_000,
+  });
+  return new Set(data?.online ?? []);
+}

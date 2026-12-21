@@ -87,18 +87,20 @@ func (s *store) messageRecipients(ctx context.Context, tenantID, messageID, acto
 
 // One bell entry per conversation, moved to the top by each new message: a busy
 // channel must not bury leave requests and invitations. Mentions stay separate.
-func (s *store) createMessageNotifications(ctx context.Context, tenantID, eventID, messageID, actorID string) error {
+func (s *store) createMessageNotifications(ctx context.Context, tenantID, eventID, messageID, actorID string) ([]delivery, error) {
 	recipients, err := s.messageRecipients(ctx, tenantID, messageID, actorID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	out := []delivery{}
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, r := range recipients {
-		data, _ := json.Marshal(map[string]string{"conversation_id": r.ConversationID})
+		link := "/messenger?conversation=" + r.ConversationID
+		data, _ := json.Marshal(map[string]string{"conversation_id": r.ConversationID, "link": link})
 		key, title := "conv:"+r.ConversationID, r.Sender
 		if r.Channel != "" {
 			title += " trong " + r.Channel
@@ -109,7 +111,7 @@ func (s *store) createMessageNotifications(ctx context.Context, tenantID, eventI
 		if r.Body == "" {
 			r.Body = "Đã gửi tệp đính kèm"
 		}
-		_, err = tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			INSERT INTO notifications
 				(id, tenant_id, user_id, event_id, type, title, body, resource_type, resource_id, data)
 			VALUES ($1,$2,$3,$4,'message.created',$8,$5,'message',$6,$7)
@@ -118,10 +120,13 @@ func (s *store) createMessageNotifications(ctx context.Context, tenantID, eventI
 				    read_at=NULL, created_at=now()
 				WHERE notifications.resource_id < EXCLUDED.resource_id`, id.Prefixed("ntf"), tenantID, r.UserID, key, r.Body, messageID, data, title)
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if tag.RowsAffected() > 0 {
+			out = append(out, delivery{UserID: r.UserID, Title: title, Body: r.Body, Link: link, Tag: key, Urgent: r.Mentioned})
 		}
 	}
-	return tx.Commit(ctx)
+	return out, tx.Commit(ctx)
 }
 
 func (s *store) list(ctx context.Context, tenantID, userID, before string, limit int) ([]Notification, error) {
@@ -221,7 +226,7 @@ func (s *store) revokeDevice(ctx context.Context, userID, deviceID string) error
 	return err
 }
 
-func (s *store) createNotes(ctx context.Context, n Note) error {
+func (s *store) createNotes(ctx context.Context, n Note) ([]string, error) {
 	data, _ := json.Marshal(n.Data)
 	if n.Data == nil {
 		data = []byte("{}")
@@ -235,18 +240,51 @@ func (s *store) createNotes(ctx context.Context, n Note) error {
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	fresh := []string{}
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, uid := range n.UserIDs {
-		if _, err := tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			INSERT INTO notifications
 				(id, tenant_id, user_id, event_id, type, title, body, resource_type, resource_id, data)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 			ON CONFLICT (user_id, event_id) DO NOTHING`,
-			id.Prefixed("ntf"), n.TenantID, uid, n.Key, n.Type, n.Title, n.Body, rt, rid, data); err != nil {
-			return err
+			id.Prefixed("ntf"), n.TenantID, uid, n.Key, n.Type, n.Title, n.Body, rt, rid, data)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() > 0 {
+			fresh = append(fresh, uid)
 		}
 	}
-	return tx.Commit(ctx)
+	return fresh, tx.Commit(ctx)
+}
+
+type pushTarget struct{ id, token string }
+
+// webPushDevices are a person's live browser subscriptions, unless they turned push off.
+func (s *store) webPushDevices(ctx context.Context, tenantID, userID string) ([]pushTarget, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT d.id, d.push_token FROM push_devices d
+		LEFT JOIN notification_preferences np ON np.tenant_id=$1 AND np.user_id=d.user_id
+		WHERE d.user_id=$2 AND d.provider='webpush' AND d.revoked_at IS NULL AND COALESCE(np.push_messages, true)`, tenantID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []pushTarget{}
+	for rows.Next() {
+		var t pushTarget
+		if err := rows.Scan(&t.id, &t.token); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *store) dropDevice(ctx context.Context, deviceID string) error {
+	_, err := s.db.Exec(ctx, `UPDATE push_devices SET revoked_at=now(), updated_at=now() WHERE id=$1`, deviceID)
+	return err
 }

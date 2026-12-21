@@ -161,3 +161,16 @@ func ids(ctx context.Context, q Querier, sql string, args ...any) ([]string, err
 	}
 	return out, rows.Err()
 }
+
+// LeadsDept reports whether the user heads or deputises deptID or a department above it.
+func LeadsDept(ctx context.Context, q Querier, tenantID, userID, deptID string) (bool, error) {
+	var ok bool
+	err := q.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM department_members lead
+			JOIN departments l ON l.id = lead.department_id
+			JOIN departments d ON d.tenant_id = $1 AND d.id = $3
+			WHERE lead.tenant_id = $1 AND lead.user_id = $2 AND lead.role <> 'MEMBER' AND `+subtree+`)`,
+		tenantID, userID, deptID).Scan(&ok)
+	return ok, err
+}

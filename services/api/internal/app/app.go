@@ -131,7 +131,13 @@ func New(ctx context.Context, d Deps) http.Handler {
 	})
 	bus.Subscribe(automationSvc.EventHandler())
 	go automationSvc.RunSchedules(ctx)
-	notificationsSvc := notifications.New(notifications.Deps{DB: d.DB})
+	notificationsSvc := notifications.New(notifications.Deps{
+		DB: d.DB, Live: chatSvc.Hub().NotifyUsers,
+		VAPID: notifications.VAPID{
+			PublicKey: os.Getenv("VAPID_PUBLIC_KEY"), PrivateKey: os.Getenv("VAPID_PRIVATE_KEY"),
+			Subject: os.Getenv("VAPID_SUBJECT"),
+		},
+	})
 	bus.Subscribe(notificationsSvc.EventHandler())
 	calendarSvc := calendar.New(calendar.Deps{
 		DB: d.DB, Members: wsSvc, Meetings: calendarMeetings{meetingsSvc},

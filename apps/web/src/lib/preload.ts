@@ -10,6 +10,7 @@ const pages: Record<string, () => Promise<unknown>> = {
   "/calendar": () => import("../pages/CalendarPage"),
   "/attendance": () => import("../pages/AttendancePage"),
   "/approval": () => import("../pages/ApprovalPage"),
+  "/announcements": () => import("../pages/AnnouncementsPage"),
   "/forms": () => import("../pages/FormsPage"),
   "/minutes": () => import("../pages/MinutesPage"),
   "/okr": () => import("../pages/OkrPage"),

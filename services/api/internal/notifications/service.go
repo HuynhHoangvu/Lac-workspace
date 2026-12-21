@@ -3,21 +3,23 @@ package notifications
 import (
 	"context"
 	"log/slog"
+	"strings"
 
 	"github.com/lark-platform/api/shared/events"
 	"github.com/lark-platform/api/shared/reqctx"
 )
-
-type Service struct{ store *store }
 
 func (s *Service) EventHandler() events.Handler {
 	return func(ctx context.Context, e events.Event) {
 		if e.Type != "message.created" || e.TenantID == "" || e.Resource.ID == "" {
 			return
 		}
-		if err := s.store.createMessageNotifications(ctx, e.TenantID, e.ID, e.Resource.ID, e.Actor.ID); err != nil {
+		sent, err := s.store.createMessageNotifications(ctx, e.TenantID, e.ID, e.Resource.ID, e.Actor.ID)
+		if err != nil {
 			slog.ErrorContext(ctx, "notifications: consume event", "event_id", e.ID, "err", err)
+			return
 		}
+		s.deliver(ctx, e.TenantID, sent)
 	}
 }
 
@@ -77,5 +79,41 @@ func (s *Service) Notify(ctx context.Context, n Note) error {
 	if len(n.UserIDs) == 0 {
 		return nil
 	}
-	return s.store.createNotes(ctx, n)
+	if n.Data == nil {
+		n.Data = map[string]any{}
+	}
+	if _, ok := n.Data["link"]; !ok {
+		n.Data["link"] = linkFor(n)
+	}
+	fresh, err := s.store.createNotes(ctx, n)
+	if err != nil {
+		return err
+	}
+	urgent, _ := n.Data["urgent"].(bool)
+	link, _ := n.Data["link"].(string)
+	out := make([]delivery, 0, len(fresh))
+	for _, uid := range fresh {
+		out = append(out, delivery{UserID: uid, Title: n.Title, Body: n.Body, Link: link, Tag: n.Key, Urgent: urgent})
+	}
+	s.deliver(ctx, n.TenantID, out)
+	return nil
+}
+
+// linkFor is where a click on the note opens in the web app.
+func linkFor(n Note) string {
+	switch {
+	case n.Type == "announcement":
+		return "/announcements?id=" + strings.TrimPrefix(strings.TrimPrefix(n.Key, "ann-remind:"), "ann:")
+	case n.ResourceType == "approval_request" && n.ResourceID != "" && n.Type != "approval.delegated":
+		return "/approval?request=" + n.ResourceID
+	case strings.HasPrefix(n.Type, "approval"):
+		return "/approval"
+	case n.Type == "attendance.pending":
+		return "/attendance?tab=review"
+	case n.ResourceType == "attendance_record":
+		return "/attendance"
+	case n.ResourceType == "form_response":
+		return "/forms"
+	}
+	return "" // calendar notes carry event_id; the bell opens those itself
 }

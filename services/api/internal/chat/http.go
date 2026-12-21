@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/lark-platform/api/shared/httpx"
+	"github.com/lark-platform/api/shared/reqctx"
 )
 
 type handler struct{ svc *Service }
@@ -178,6 +179,16 @@ func (h *handler) typing(w http.ResponseWriter, r *http.Request) {
 	httpx.NoContent(w)
 }
 
+// presence lists who in the workspace has the app open right now.
+func (h *handler) presence(w http.ResponseWriter, r *http.Request) {
+	ids, err := h.svc.Hub().Online(r.Context(), reqctx.TenantID(r.Context()))
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, map[string]any{"online": ids})
+}
+
 func (h *handler) routes(r chi.Router) {
 	r.Route("/conversations", func(cr chi.Router) {
 		cr.Get("/", h.listConversations)
@@ -189,6 +200,7 @@ func (h *handler) routes(r chi.Router) {
 		cr.Post("/{convID}/read", h.markRead)
 		cr.Post("/{convID}/typing", h.typing)
 	})
+	r.Get("/presence", h.presence)
 	r.Route("/messages", func(mr chi.Router) {
 		mr.Get("/search", h.searchMessages)
 		mr.Patch("/{msgID}", h.editMessage)
