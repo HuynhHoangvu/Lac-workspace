@@ -1,18 +1,22 @@
 import { confirmDialog } from "../components/confirm";
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ApiError } from "../lib/api";
+import { ApiError, api } from "../lib/api";
 import {
   useAutomation,
   useAutomations,
   useCreateAutomation,
   useDeleteAutomation,
+  useDryRun,
   useRuns,
   useSetSteps,
   useTrigger,
+  type DryRun,
   type Step,
   type TriggerType,
 } from "../lib/automations";
+import { AUTOMATION_TEMPLATES, SAMPLE_EVENT } from "../lib/automationTemplates";
 import { IconChevronLeft, IconWorkflow, IconClock, IconZap, IconTrash, IconPlus } from "../components/Icons";
 
 const ACTION_SAMPLES: Record<string, { label: string; sample: Record<string, unknown> }> = {
@@ -30,6 +34,21 @@ export function AutomationsPage() {
   const [sel, setSel] = useState<string>();
   const [name, setName] = useState("");
   const [trigger, setTrigger] = useState<TriggerType>("webhook");
+  const qc = useQueryClient();
+
+  const fromTemplate = async (tplId: string) => {
+    const tpl = AUTOMATION_TEMPLATES.find((t) => t.id === tplId);
+    if (!tpl) return;
+    try {
+      const a = await create.mutateAsync({ name: tpl.name, trigger_type: tpl.trigger_type, trigger_config: tpl.trigger_config });
+      await api(`/automations/${a.id}/steps`, { method: "PUT", body: JSON.stringify({ steps: tpl.steps }) });
+      await qc.invalidateQueries({ queryKey: ["automation", a.id] });
+      setSel(a.id);
+      toast.success("Đã tạo từ mẫu. " + tpl.hint);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Tạo từ mẫu thất bại");
+    }
+  };
 
   useEffect(() => {
     if (!sel && list?.length) setSel(list[0].id);
@@ -101,6 +120,20 @@ export function AutomationsPage() {
               </button>
             </div>
           </form>
+          <select
+            aria-label="Bắt đầu từ mẫu có sẵn"
+            className="input-mobile-safe mt-2 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 md:py-1.5 text-slate-700 outline-none"
+            value=""
+            disabled={create.isPending}
+            onChange={(e) => void fromTemplate(e.target.value)}
+          >
+            <option value="">Hoặc bắt đầu từ mẫu có sẵn…</option>
+            {AUTOMATION_TEMPLATES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Danh sách quy trình */}
@@ -177,9 +210,17 @@ function Editor({ id, onBack }: { id: string; onBack: () => void }) {
   const { data } = useAutomation(id);
   const save = useSetSteps(id);
   const trigger = useTrigger(id);
+  const dry = useDryRun(id);
+  const [dryResult, setDryResult] = useState<DryRun>();
   const { data: runs, isLoading: runsLoading } = useRuns(id);
   const [steps, setSteps] = useState<Step[]>([]);
   const [payload, setPayload] = useState('{\n  "stage": "won",\n  "name": "Acme Corp"\n}');
+
+  // Sample data that looks like what this automation's event really sends.
+  const eventType = data?.automation.trigger_config?.event_type as string | undefined;
+  useEffect(() => {
+    if (eventType && SAMPLE_EVENT[eventType]) setPayload(JSON.stringify(SAMPLE_EVENT[eventType], null, 2));
+  }, [eventType]);
   const [activeTab, setActiveTab] = useState<"builder" | "test" | "runs">("builder");
 
   useEffect(() => {
@@ -374,16 +415,42 @@ function Editor({ id, onBack }: { id: string; onBack: () => void }) {
           {activeTab === "test" && (
             <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm">
               <h2 className="text-sm font-semibold text-slate-900">Kiểm tra & Chạy thử quy trình</h2>
-              <p className="mt-0.5 text-xs text-slate-500">Gửi dữ liệu mẫu (JSON) để kiểm tra các bước xử lý.</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Sửa dữ liệu mẫu rồi bấm Chạy thử: xem từng bước sẽ làm gì, không gửi tin hay ghi dữ liệu nào. Dùng các bước đang soạn, kể cả khi chưa lưu.
+              </p>
               <div className="mt-4 space-y-3">
                 <textarea
                   className="input-mobile-safe h-36 w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 font-mono text-slate-800 outline-none transition-all focus:border-slate-500 focus:bg-white focus:ring-2 focus:ring-slate-100"
                   value={payload}
                   onChange={(e) => setPayload(e.target.value)}
                 />
+                <div className="flex flex-col gap-2 sm:flex-row">
                 <button
                   type="button"
-                  className="touch-target-row md:min-h-0 w-full sm:w-auto inline-flex items-center justify-center rounded-full bg-slate-900 px-5 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-slate-800 active:scale-95"
+                  disabled={dry.isPending}
+                  className="touch-target-row md:min-h-0 w-full sm:w-auto inline-flex items-center justify-center rounded-full bg-slate-900 px-5 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:bg-slate-800 active:scale-95 disabled:opacity-50"
+                  onClick={() => {
+                    let dataObj: object;
+                    try {
+                      dataObj = JSON.parse(payload);
+                    } catch {
+                      toast.error("Dữ liệu mẫu phải là JSON hợp lệ");
+                      return;
+                    }
+                    dry.mutate(
+                      { data: dataObj, steps },
+                      {
+                        onSuccess: setDryResult,
+                        onError: (err) => toast.error(err instanceof ApiError ? err.message : "Chạy thử thất bại"),
+                      },
+                    );
+                  }}
+                >
+                  Chạy thử (không gửi gì)
+                </button>
+                <button
+                  type="button"
+                  className="touch-target-row md:min-h-0 w-full sm:w-auto inline-flex items-center justify-center rounded-full border border-slate-200 bg-white px-5 py-2 text-xs font-semibold text-slate-800 shadow-sm transition-all hover:bg-slate-50 active:scale-95"
                   onClick={() => {
                     try {
                       const dataObj = JSON.parse(payload);
@@ -401,9 +468,11 @@ function Editor({ id, onBack }: { id: string; onBack: () => void }) {
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <IconZap className="w-3.5 h-3.5" />
-                    <span>Chạy thử ngay</span>
+                    <span>Chạy thật với dữ liệu này</span>
                   </span>
                 </button>
+                </div>
+                {dryResult && <DryRunView result={dryResult} />}
               </div>
             </div>
           )}
@@ -456,6 +525,38 @@ function Editor({ id, onBack }: { id: string; onBack: () => void }) {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+const DRY_LABEL: Record<DryRun["steps"][number]["result"], string> = {
+  passed: "Điều kiện đạt",
+  not_met: "Điều kiện không đạt, dừng tại đây",
+  would_run: "Sẽ làm",
+  error: "Lỗi",
+};
+
+function DryRunView({ result }: { result: DryRun }) {
+  const head =
+    result.status === "success"
+      ? "Quy trình sẽ chạy hết các bước."
+      : result.status === "skipped"
+        ? "Quy trình sẽ dừng vì điều kiện không đạt."
+        : "Quy trình sẽ lỗi ở bước dưới đây.";
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3" aria-live="polite">
+      <p className="text-xs font-semibold text-slate-900">{head}</p>
+      {result.steps.length === 0 && <p className="mt-1 text-xs text-slate-500">Chưa có bước nào.</p>}
+      <ol className="mt-2 space-y-1.5">
+        {result.steps.map((s) => (
+          <li key={s.step} className="text-xs text-slate-700 break-words">
+            <span className="font-medium">
+              Bước {s.step + 1}. {DRY_LABEL[s.result]}
+            </span>
+            {s.detail && <span className="block whitespace-pre-wrap text-slate-500">{s.detail}</span>}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

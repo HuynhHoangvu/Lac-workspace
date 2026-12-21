@@ -93,3 +93,16 @@ export function useTrigger(id: string) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["runs", id] }),
   });
 }
+
+export type DryRun = {
+  status: "success" | "skipped" | "failed";
+  steps: { step: number; kind: "condition" | "action"; result: "passed" | "not_met" | "would_run" | "error"; detail?: string }[];
+};
+
+/** Walks the given (possibly unsaved) steps against sample data without sending or writing anything. */
+export function useDryRun(id: string) {
+  return useMutation({
+    mutationFn: (input: { data: object; steps: Step[] }) =>
+      api<DryRun>(`/automations/${id}/dry-run`, { method: "POST", body: JSON.stringify(input) }),
+  });
+}
