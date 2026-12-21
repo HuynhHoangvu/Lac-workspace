@@ -9,6 +9,7 @@ import (
 
 	"github.com/lark-platform/api/internal"
 	"github.com/lark-platform/api/internal/authz"
+	"github.com/lark-platform/api/shared/events"
 )
 
 type Deps struct {
@@ -16,11 +17,12 @@ type Deps struct {
 	Notifier Notifier
 	// Live, when set, tells these people's open screens that something changed.
 	Live func(ctx context.Context, tenantID string, userIDs []string, topic string)
+	Bus  *events.Bus // optional: publishes approval.approved / approval.rejected
 }
 
 func New(d Deps) *Service {
 	s := NewService(d.DB, d.Notifier)
-	s.live = d.Live
+	s.live, s.bus = d.Live, d.Bus
 	return s
 }
 

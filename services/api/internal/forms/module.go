@@ -8,15 +8,20 @@ import (
 
 	"github.com/lark-platform/api/internal"
 	"github.com/lark-platform/api/internal/authz"
+	"github.com/lark-platform/api/shared/events"
 )
 
 type Deps struct {
 	DB       *pgxpool.Pool
 	Notifier Notifier
+	Tables   Tables      // optional: Base tables responses can be copied into
+	Bus      *events.Bus // optional: publishes form.submitted for automations
 }
 
 func New(d Deps) *Service {
-	return NewService(d.DB, d.Notifier)
+	s := NewService(d.DB, d.Notifier)
+	s.tables, s.bus = d.Tables, d.Bus
+	return s
 }
 
 type module struct {

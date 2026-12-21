@@ -19,6 +19,21 @@ func (h *handler) routes(r chi.Router) {
 	r.Get("/{id}/responses", h.responses)
 	r.Get("/{id}/stats", h.stats)
 	r.Post("/{id}/responses", h.submitResponse)
+	r.Put("/{id}/base-table", h.linkBase)
+}
+
+func (h *handler) linkBase(w http.ResponseWriter, r *http.Request) {
+	var in LinkBaseInput
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	f, err := h.svc.LinkBase(r.Context(), chi.URLParam(r, "id"), in)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, f)
 }
 
 func (h *handler) forms(w http.ResponseWriter, r *http.Request) {

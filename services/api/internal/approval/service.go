@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/events"
 	"github.com/lark-platform/api/shared/id"
 	"github.com/lark-platform/api/shared/orgtree"
 	"github.com/lark-platform/api/shared/reqctx"
@@ -25,6 +26,7 @@ type Service struct {
 	store  *store
 	notify Notifier
 	live   func(ctx context.Context, tenantID string, userIDs []string, topic string)
+	bus    *events.Bus
 }
 
 func NewService(db *pgxpool.Pool, notify Notifier) *Service {
@@ -495,6 +497,17 @@ func (s *Service) tell(ctx context.Context, r Request, typ, title, body string) 
 	if s.notify != nil {
 		_ = s.notify.Notify(ctx, r.TenantID, []string{r.ApplicantID}, "approval.done."+r.ID, typ, title, body, r.ID,
 			map[string]any{"request_id": r.ID})
+	}
+	if s.bus != nil { // approval.approved / approval.rejected, for automations
+		s.bus.Publish(ctx, events.Event{
+			Type: typ, TenantID: r.TenantID,
+			Actor:    events.Actor{ID: reqctx.UserID(ctx), Kind: "user"},
+			Resource: events.Resource{Type: "approval_request", ID: r.ID},
+			Payload: map[string]any{
+				"id": r.ID, "title": r.Title, "definition_name": r.DefinitionName,
+				"applicant_id": r.ApplicantID, "applicant_name": r.ApplicantName, "form_data": r.FormData,
+			},
+		})
 	}
 }
 

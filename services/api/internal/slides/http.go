@@ -23,6 +23,25 @@ func (h *handler) routes(r chi.Router) {
 	r.Patch("/slides/{slideId}", h.updateSlide)
 	r.Delete("/slides/{slideId}", h.deleteSlide)
 	r.Post("/slides/{slideId}/duplicate", h.duplicateSlide)
+	r.Post("/slides/{slideId}/editing", h.claimEditing)
+	r.Delete("/slides/{slideId}/editing", h.releaseEditing)
+}
+
+func (h *handler) claimEditing(w http.ResponseWriter, r *http.Request) {
+	e, err := h.svc.ClaimEditing(r.Context(), chi.URLParam(r, "slideId"))
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, e)
+}
+
+func (h *handler) releaseEditing(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.ReleaseEditing(r.Context(), chi.URLParam(r, "slideId")); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
 }
 
 func (h *handler) listDecks(w http.ResponseWriter, r *http.Request) {
