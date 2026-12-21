@@ -1,18 +1,23 @@
 // Create/edit form and details sheet for calendar events.
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   browserTimeZone,
   useCalendarEvent,
   useDeleteEvent,
+  useFreeBusy,
   useRSVP,
   useSaveEvent,
+  type CalendarEvent,
   type Freq,
   type Occurrence,
   type RSVP,
 } from "../../lib/calendar";
-import type { Member } from "../../lib/workspaceAdmin";
+import { useDepartments, type Member } from "../../lib/workspaceAdmin";
+import { useActiveWorkspace } from "../../lib/activeWorkspace";
+import { useMyAccess } from "../../lib/admin";
+import { useRooms } from "../../lib/rooms";
 import { Modal } from "../motion";
 import { errMsg } from "../admin/ui";
 import { IconMeetings, IconSearch } from "../Icons";
@@ -73,12 +78,16 @@ export function EventForm({
   members,
   meId,
   onClose,
+  meeting,
+  onSaved,
 }: {
   eventId?: string;
   initialStart?: Date;
   members: Member[];
   meId?: string;
   onClose: () => void;
+  meeting?: boolean; // a new event starts as a video meeting
+  onSaved?: (ev: CalendarEvent) => void;
 }) {
   const { data: existing, isLoading } = useCalendarEvent(eventId ?? null);
   const save = useSaveEvent();
@@ -104,8 +113,15 @@ export function EventForm({
   const [count, setCount] = useState(10);
   const [attendees, setAttendees] = useState<string[]>([]);
   const [search, setSearch] = useState("");
-  const [withMeeting, setWithMeeting] = useState(false);
-  const [reminder, setReminder] = useState(15);
+  const [withMeeting, setWithMeeting] = useState(!!meeting);
+  const [reminder, setReminder] = useState(meeting ? 10 : 15);
+  const [deptIds, setDeptIds] = useState<string[]>([]);
+  const [companyWide, setCompanyWide] = useState(false);
+  const [roomId, setRoomId] = useState("");
+  const wsId = useActiveWorkspace((s) => s.id) ?? "";
+  const { data: departments = [] } = useDepartments(wsId);
+  const { data: rooms = [] } = useRooms({ status: "available" });
+  const { admin, leads } = useMyAccess();
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
   const [visibility, setVisibility] = useState<"default" | "private">("default");
@@ -132,6 +148,8 @@ export function EventForm({
     if (r?.count) setCount(r.count);
     setAttendees((existing.attendees ?? []).filter((a) => !a.is_organizer).map((a) => a.user_id));
     setWithMeeting(!!existing.meeting_id);
+    setCompanyWide(existing.company_wide);
+    setRoomId(existing.room_id);
     setReminder(existing.reminders.length ? existing.reminders[0] : -1);
     setLocation(existing.location);
     setDescription(existing.description);
@@ -162,6 +180,20 @@ export function EventForm({
     );
   }, [members, meId, attendees, search]);
   const nameOf = (id: string) => members.find((m) => m.user_id === id)?.display_name ?? id;
+
+  // Who is busy at the chosen time (first 20 invitees; the server caps free/busy at 20).
+  const [slotStart, slotEnd] = useMemo(
+    () => (allDay ? [fromInputs(startDate), addDays(fromInputs(endDate), 1)] : [fromInputs(startDate, startTime), fromInputs(endDate, endTime)]),
+    [allDay, startDate, startTime, endDate, endTime],
+  );
+  const { data: fb } = useFreeBusy(slotEnd > slotStart ? attendees.slice(0, 20) : [], slotStart, slotEnd);
+  const busyNames = [
+    ...new Set(
+      (fb?.busy ?? [])
+        .filter((b) => b.event_id !== eventId && new Date(b.start) < slotEnd && new Date(b.end) > slotStart)
+        .map((b) => fb?.users[b.user_id] ?? nameOf(b.user_id)),
+    ),
+  ];
 
   const submit = () => {
     setErr(undefined);
@@ -194,15 +226,24 @@ export function EventForm({
           attendee_ids: attendees,
           with_meeting: withMeeting,
           reminders: reminder >= 0 ? [reminder] : [],
+          room_id: freq === "NONE" ? roomId : "",
+          company_wide: companyWide,
+          dept_ids: deptIds,
         },
       },
-      { onSuccess: onClose, onError: (e) => setErr(errMsg(e)) },
+      {
+        onSuccess: (ev) => {
+          onSaved?.(ev);
+          onClose();
+        },
+        onError: (e) => setErr(errMsg(e)),
+      },
     );
   };
 
   return (
     <Sheet
-      title={eventId ? "Sửa sự kiện" : "Tạo sự kiện"}
+      title={eventId ? "Sửa sự kiện" : meeting ? "Đặt lịch họp" : "Tạo sự kiện"}
       onClose={onClose}
       footer={
         <>
@@ -343,6 +384,33 @@ export function EventForm({
                 ))}
               </ul>
             )}
+            {busyNames.length > 0 && (
+              <p className="mt-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Bận giờ này: {busyNames.join(", ")}</p>
+            )}
+            {departments.length > 0 && !companyWide && (
+              <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Mời cả phòng ban">
+                {departments.map((d) => {
+                  const on = deptIds.includes(d.id);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setDeptIds(on ? deptIds.filter((x) => x !== d.id) : [...deptIds, d.id])}
+                      className={`touch-target-row rounded-full px-3 text-xs font-medium md:h-8 md:min-h-0 ${on ? "bg-slate-900 text-white" : "border border-slate-200 bg-white text-slate-600"}`}
+                    >
+                      {on ? "✓ " : "+ "}
+                      {d.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {(admin || leads.length > 0 || companyWide) && (
+              <label className="touch-target-row mt-2 flex items-center gap-2 text-xs text-slate-700 md:min-h-0">
+                <input type="checkbox" checked={companyWide} onChange={(e) => setCompanyWide(e.target.checked)} /> Mời cả công ty
+              </label>
+            )}
           </div>
 
           <label className="touch-target-row flex items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2.5">
@@ -350,10 +418,22 @@ export function EventForm({
               <IconMeetings className="h-5 w-5 shrink-0 text-slate-600" />
               <span className="min-w-0">
                 <span className="block text-sm font-medium text-slate-800">Kèm cuộc họp video</span>
-                <span className="block text-[11px] text-slate-500">Tạo phòng Meetings, người tham dự bấm “Tham gia họp”</span>
+                <span className="block text-[11px] text-slate-500">Chỉ người được mời vào được phòng</span>
               </span>
             </span>
             <input type="checkbox" checked={withMeeting} onChange={(e) => setWithMeeting(e.target.checked)} />
+          </label>
+
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-600">Phòng họp</span>
+            <select className={input} value={freq === "NONE" ? roomId : ""} disabled={freq !== "NONE"} onChange={(e) => setRoomId(e.target.value)}>
+              <option value="">{freq === "NONE" ? "Không đặt phòng" : "Lịch lặp lại: đặt phòng riêng từng buổi"}</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} · {r.capacity} chỗ
+                </option>
+              ))}
+            </select>
           </label>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -464,6 +544,23 @@ export function EventDetails({ occ, onClose, onEdit }: { occ: Occurrence; onClos
             <IconMeetings className="h-4 w-4" /> Tham gia họp
           </button>
         )}
+
+        {occ.meeting_id && end < new Date() && (
+          <Link
+            to={`/minutes?meeting_id=${occ.meeting_id}`}
+            className="touch-target-row flex w-full items-center justify-center rounded-lg border border-slate-200 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Xem biên bản họp
+          </Link>
+        )}
+
+        {ev?.room_name && (
+          <div>
+            <div className="text-xs font-medium text-slate-500">Phòng họp</div>
+            <div className="text-slate-800">{ev.room_name}</div>
+          </div>
+        )}
+        {ev?.company_wide && <p className="text-xs text-slate-500">Họp toàn công ty</p>}
 
         {occ.location && (
           <div>

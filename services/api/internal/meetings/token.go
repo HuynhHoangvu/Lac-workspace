@@ -19,10 +19,10 @@ func mintLiveKitJWT(apiKey, apiSecret, identity, name string, ttl time.Duration,
 	now := time.Now()
 	header := map[string]any{"alg": "HS256", "typ": "JWT"}
 	claims := map[string]any{
-		"iss":  apiKey,
-		"sub":  identity,
-		"nbf":  now.Unix(),
-		"exp":  now.Add(ttl).Unix(),
+		"iss":   apiKey,
+		"sub":   identity,
+		"nbf":   now.Unix(),
+		"exp":   now.Add(ttl).Unix(),
 		"jti":   identity + "-" + now.Format(time.RFC3339Nano),
 		"name":  name,
 		"video": video,

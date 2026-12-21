@@ -37,6 +37,29 @@ export function useCreateMeeting(ws: string) {
   });
 }
 
+export type MeetingRoomInfo = Meeting & {
+  is_host: boolean;
+  participants: { identity: string; name: string }[];
+};
+
+// The waiting screen polls who is inside; the room itself has live events.
+export function useMeetingRoom(id: string | null) {
+  return useQuery<MeetingRoomInfo>({
+    queryKey: ["meeting-room", id],
+    queryFn: () => api<MeetingRoomInfo>(`/meetings/${id}`),
+    enabled: !!id,
+    refetchInterval: 5000,
+    retry: false,
+  });
+}
+
+export function useHostAction() {
+  return useMutation({
+    mutationFn: ({ id, action, identity }: { id: string; action: "mute" | "remove" | "end"; identity?: string }) =>
+      api(`/meetings/${id}/${action}`, { method: "POST", body: identity ? JSON.stringify({ identity }) : undefined }),
+  });
+}
+
 export function useMeetingToken() {
   return useMutation({
     mutationFn: (meetingId: string) =>
