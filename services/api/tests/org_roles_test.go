@@ -93,7 +93,7 @@ func TestIntegrationOrgRolesAndApprovalSteps(t *testing.T) {
 	resp, body := alice.do("POST", "/approval/definitions", map[string]any{
 		"name": "Chi tiền", "group_name": "Tài chính",
 		"form_schema": []map[string]any{{"id": "amount", "label": "Số tiền", "type": "number", "required": true}},
-		"steps": []map[string]any{{"type": "manager"}, {"type": "users", "user_ids": []string{bobID}, "when": map[string]any{"field": "amount", "min": 10000000}}},
+		"steps":       []map[string]any{{"type": "manager"}, {"type": "users", "user_ids": []string{bobID}, "when": map[string]any{"field": "amount", "min": 10000000}}},
 	})
 	if resp.StatusCode != 201 {
 		t.Fatalf("definition: %d %#v", resp.StatusCode, body)

@@ -16,6 +16,7 @@ func TestIntegrationCrossTenantParentIDs(t *testing.T) {
 	registerAndLogin(t, attacker, "mallory@evil.io", "Mallory")
 	_, body := attacker.do("POST", "/workspaces", map[string]any{"name": "Evil Co", "slug": "evil-co"})
 	attacker.ws = dataMap(body)["id"].(string)
+	attacker.do("PATCH", "/admin/settings/products", map[string]any{"products": map[string]any{"logistics": true, "webinar": true}})
 
 	create := func(path string, in map[string]any) string {
 		resp, body := victim.do("POST", path, in)
@@ -61,6 +62,7 @@ func TestIntegrationCrossTenantParentIDsDocsBaseFormsChat(t *testing.T) {
 	registerAndLogin(t, attacker, "mallory@evil.io", "Mallory")
 	_, body := attacker.do("POST", "/workspaces", map[string]any{"name": "Evil Co", "slug": "evil-co"})
 	attacker.ws = dataMap(body)["id"].(string)
+	attacker.do("PATCH", "/admin/settings/products", map[string]any{"products": map[string]any{"logistics": true, "webinar": true}})
 	_, me := attacker.do("GET", "/me", nil)
 	attackerID := dataMap(me)["id"].(string)
 

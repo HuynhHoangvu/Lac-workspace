@@ -24,7 +24,7 @@ type Tenant struct {
 	Slug      string
 	LogoURL   *string
 	Status    string
-	MyRole    string // caller's role; set only by listTenantsForUser
+	MyRole    string   // caller's role; set only by listTenantsForUser
 	IsHR      bool     // listTenantsForUser only
 	Leads     []string // departments the caller heads or deputises; listTenantsForUser only
 	CreatedAt time.Time

@@ -70,53 +70,64 @@ const coreDailyNav: NavItem[] = [
   { to: "/", label: "Bàn làm việc", icon: IconApps },
   { to: "/messenger", label: "Tin nhắn", icon: IconMessage, product: "chat" },
   { to: "/announcements", label: "Thông báo chung", icon: IconRadio },
-  { to: "/email", label: "Hộp thư", icon: IconEmail, product: "email" },
+  { to: "/email", label: "Thư nội bộ", icon: IconEmail, product: "email" },
   { to: "/attendance", label: "Chấm công", icon: IconClock, product: "attendance" },
   { to: "/calendar", label: "Lịch & Cuộc họp", icon: IconCalendar, product: "calendar" },
   { to: "/docs", label: "Tài liệu", icon: IconDocs, product: "docs" },
   { to: "/approval", label: "Phê duyệt", icon: IconApproval, product: "approval" },
 ];
 
-// Categorized extended apps for the "Ứng dụng khác" popover / launcher
 type AppCategory = {
   title: string;
   items: NavItem[];
 };
 
+// Five groups, by what people come to do (plan 5c).
 const extendedAppCategories: AppCategory[] = [
   {
-    title: "Văn phòng & Soạn thảo",
+    title: "Giao tiếp",
     items: [
-      { to: "/drive", label: "Kho tệp Drive", icon: IconFolder },
-      { to: "/records", label: "Lưu trữ & Hồ sơ Văn phòng", icon: IconArchive, product: "records" },
-      { to: "/slides", label: "Trình chiếu (Slides)", icon: IconSlides, product: "slides" },
-      { to: "/docs", label: "Tài liệu (Docs)", icon: IconDocs, product: "docs" },
-      { to: "/forms", label: "Biểu mẫu & Khảo sát", icon: IconForms, product: "forms" },
-      { to: "/minutes", label: "Biên bản họp AI", icon: IconMinutes, product: "minutes" },
+      { to: "/messenger", label: "Tin nhắn", icon: IconMessage, product: "chat" },
+      { to: "/announcements", label: "Thông báo chung", icon: IconRadio },
+      { to: "/email", label: "Thư nội bộ", icon: IconEmail, product: "email" },
+      { to: "/copilot", label: "Trợ lý AI", icon: IconCopilot, product: "copilot" },
     ],
   },
   {
-    title: "Dữ liệu & Dự án Agile",
+    title: "Lịch và họp",
     items: [
-      { to: "/base", label: "Bảng dữ liệu Base", icon: IconBase, product: "base" },
-      { to: "/meegle", label: "Quản lý Dự án Agile", icon: IconMeegle, product: "meegle" },
+      { to: "/calendar", label: "Lịch", icon: IconCalendar, product: "calendar" },
+      { to: "/meetings", label: "Họp video", icon: IconMeetings, product: "meetings" },
+      { to: "/rooms", label: "Đặt phòng họp", icon: IconRooms, product: "rooms" },
+      { to: "/minutes", label: "Biên bản họp", icon: IconMinutes, product: "minutes" },
+      { to: "/webinar", label: "Hội thảo trực tuyến", icon: IconWebinar, product: "webinar" },
+    ],
+  },
+  {
+    title: "Tài liệu",
+    items: [
+      { to: "/docs", label: "Tài liệu", icon: IconDocs, product: "docs" },
+      { to: "/drive", label: "Kho tệp", icon: IconFolder },
+      { to: "/slides", label: "Trình chiếu", icon: IconSlides, product: "slides" },
+      { to: "/records", label: "Hồ sơ văn phòng", icon: IconArchive, product: "records" },
+    ],
+  },
+  {
+    title: "Công việc",
+    items: [
+      { to: "/meegle", label: "Dự án", icon: IconMeegle, product: "meegle" },
+      { to: "/base", label: "Bảng dữ liệu", icon: IconBase, product: "base" },
+      { to: "/forms", label: "Biểu mẫu", icon: IconForms, product: "forms" },
       { to: "/okr", label: "Mục tiêu OKR", icon: IconOkr, product: "okr" },
       { to: "/automations", label: "Tự động hóa", icon: IconWorkflow, product: "automations" },
     ],
   },
   {
-    title: "Hội họp & Không gian",
+    title: "Công ty",
     items: [
-      { to: "/meetings", label: "Cuộc họp video trực tuyến", icon: IconMeetings, product: "meetings" },
-      { to: "/rooms", label: "Đặt phòng họp thông minh", icon: IconRooms, product: "rooms" },
-      { to: "/webinar", label: "Hội thảo trực tuyến", icon: IconWebinar, product: "webinar" },
-      { to: "/copilot", label: "Trợ lý AI đa năng", icon: IconCopilot, product: "copilot" },
-    ],
-  },
-  {
-    title: "Vận hành & Chuỗi cung ứng",
-    items: [
-      { to: "/logistics", label: "LẠC Logistics & Vận tải", icon: IconTruck, product: "logistics" },
+      { to: "/attendance", label: "Chấm công", icon: IconClock, product: "attendance" },
+      { to: "/approval", label: "Phê duyệt", icon: IconApproval, product: "approval" },
+      { to: "/logistics", label: "Vận tải", icon: IconTruck, product: "logistics" },
     ],
   },
 ];
@@ -152,9 +163,10 @@ export function Shell() {
   const enabled = (item: NavItem) => !item.product || features?.products[item.product] !== false;
   const visibleMobileTabs = mobileTabs.filter(enabled).slice(0, 5);
   const mobileTabPaths = new Set(visibleMobileTabs.map((item) => item.to));
+  const inCategories = new Set(extendedAppCategories.flatMap((c) => c.items.map((i) => i.to)));
   const remainingCoreNav = coreDailyNav
     .filter(enabled)
-    .filter((item) => !mobileTabPaths.has(item.to));
+    .filter((item) => !mobileTabPaths.has(item.to) && !inCategories.has(item.to));
   const remainingCategories = extendedAppCategories
     .map((cat) => ({
       ...cat,

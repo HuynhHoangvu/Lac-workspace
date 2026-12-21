@@ -81,6 +81,11 @@ BEGIN
         (d_fin, u10, tid)
     ON CONFLICT DO NOTHING;
 
+    -- Heads and HR, so approvals and attendance reviews follow the org chart.
+    UPDATE department_members SET role = 'HEAD'
+        WHERE tenant_id = tid AND (department_id, user_id) IN ((d_board, u1), (d_tech, u3), (d_mkt, u5), (d_hr, u8), (d_fin, u10));
+    UPDATE memberships SET is_hr = true WHERE tenant_id = tid AND user_id IN (u8, u9);
+
     -- 5. Company Channels in Conversations
     INSERT INTO conversations (id, tenant_id, type, title, created_by, last_message_at)
     VALUES

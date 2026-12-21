@@ -77,7 +77,7 @@ export function EmailPage() {
                 <span>Thư điện tử Doanh nghiệp</span>
               </div>
               <h1 className="mt-3 text-2xl md:text-3xl font-bold tracking-tight text-white">
-                Hộp thư Điện tử Doanh nghiệp
+                Thư nội bộ
               </h1>
               <p className="mt-1.5 text-xs sm:text-sm text-slate-300 max-w-2xl">
                 Hệ thống Webmail bảo mật, phân loại thư mục thông minh, gửi đính kèm chuẩn tài liệu LẠC.

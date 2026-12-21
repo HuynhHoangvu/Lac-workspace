@@ -31,12 +31,18 @@ var ProductKeys = []string{
 }
 
 // Products maps a product key to whether it is enabled. Missing keys default
-// to enabled so new products appear switched on for existing tenants.
+// to enabled so new products appear switched on for existing tenants, except
+// the niche ones below that most offices never use: an admin turns those on.
 type Products map[string]bool
+
+var offByDefault = map[string]bool{"logistics": true, "webinar": true}
 
 func (p Products) Enabled(key string) bool {
 	v, ok := p[key]
-	return !ok || v
+	if !ok {
+		return !offByDefault[key]
+	}
+	return v
 }
 
 // Security is the tenant security policy.

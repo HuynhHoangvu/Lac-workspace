@@ -129,7 +129,7 @@ type SendInput struct {
 	Type     string
 	ParentID *string
 	FileIDs  []string
-	ClientID string // optional idempotency key chosen by the client
+	ClientID string   // optional idempotency key chosen by the client
 	Mentions []string // user ids; people outside the conversation are ignored
 }
 

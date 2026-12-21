@@ -174,12 +174,12 @@ export function RecordsPage() {
     signRecord.mutate(record.id, {
       onSuccess: (updated) => {
         toast.success(
-          "Đã ký số xác thực hồ sơ",
+          "Đã xác nhận hồ sơ",
           `Mã hồ sơ ${updated.record_code}`,
         );
       },
       onError: (err) => {
-        toast.error("Không thể ký số hồ sơ", getErrorMessage(err));
+        toast.error("Không thể xác nhận hồ sơ", getErrorMessage(err));
       },
     });
   };
@@ -282,7 +282,7 @@ export function RecordsPage() {
 
             <div className="rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xs">
               <span className="text-[11px] font-medium text-white/50 uppercase tracking-wider">
-                Chữ ký số hợp lệ
+                Đã xác nhận
               </span>
               <p className="mt-1 text-2xl font-light text-white">
                 {signedRate}%{" "}
@@ -436,11 +436,11 @@ export function RecordsPage() {
                       {r.has_digital_signature ? (
                         <span className="inline-flex items-center gap-1 text-[10px] text-slate-700 font-medium">
                           <IconCheck className="w-3 h-3 text-slate-900" />
-                          Đã ký số
+                          Đã xác nhận
                         </span>
                       ) : (
                         <span className="rounded-md border border-slate-200 px-2 py-0.5 text-[10px] text-slate-500">
-                          Chưa ký số
+                          Chưa xác nhận
                         </span>
                       )}
                     </div>
@@ -504,7 +504,7 @@ export function RecordsPage() {
                           onClick={() => handleSign(r)}
                           className="touch-target-row rounded-xl bg-black px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 transition-colors motion-reduce:transition-none shadow-2xs md:min-h-0"
                         >
-                          {isSigningThis ? "Đang ký..." : "Ký số"}
+                          {isSigningThis ? "Đang xác nhận..." : "Xác nhận"}
                         </button>
                       )}
 
@@ -673,7 +673,7 @@ function RecordDetailDrawer({
                 onClick={() => onSign(record)}
                 className="touch-target-row rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 transition-colors motion-reduce:transition-none md:min-h-0"
               >
-                {isSigning ? "Đang ký số..." : "Ký số xác thực"}
+                {isSigning ? "Đang xác nhận..." : "Xác nhận hồ sơ"}
               </button>
             )}
             <button
@@ -766,29 +766,29 @@ function RecordDetailDrawer({
           <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-900">
-                Trạng thái chữ ký số
+                Trạng thái xác nhận
               </span>
               {record.has_digital_signature ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-black px-2.5 py-0.5 text-[10px] font-semibold text-white">
                   <IconCheck className="h-3 w-3" />
-                  Đã ký số
+                  Đã xác nhận
                 </span>
               ) : (
                 <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10px] font-medium text-slate-600">
-                  Chưa ký số
+                  Chưa xác nhận
                 </span>
               )}
             </div>
             {record.has_digital_signature ? (
               <div className="space-y-1 pt-1 text-[11px] text-slate-500">
                 <div>
-                  Người ký:{" "}
+                  Người xác nhận:{" "}
                   <span className="font-mono text-slate-800">
                     {record.signed_by || "—"}
                   </span>
                 </div>
                 <div>
-                  Thời gian ký:{" "}
+                  Thời gian xác nhận:{" "}
                   <span className="text-slate-800">
                     {formatDateTime(record.signed_at)}
                   </span>
@@ -796,8 +796,8 @@ function RecordDetailDrawer({
               </div>
             ) : (
               <p className="text-[11px] text-slate-500">
-                Hồ sơ chưa được xác thực chữ ký số. Bấm &ldquo;Ký số xác
-                thực&rdquo; để ghi nhận chữ ký điện tử của bạn.
+                Hồ sơ chưa được xác nhận. Bấm &ldquo;Xác nhận hồ sơ&rdquo;
+                để ghi nhận bạn đã duyệt nội dung (chưa phải chữ ký số).
               </p>
             )}
           </div>

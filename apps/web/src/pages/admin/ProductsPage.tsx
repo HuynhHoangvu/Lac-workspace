@@ -43,7 +43,7 @@ type ProductItem = {
 const allProducts: ProductItem[] = [
   // ── CORE WORKPLACE MODULES ──────────────────────────────────────────────────
   { key: "chat", name: "Tin nhắn", desc: "Nhắn tin nhóm, luồng thảo luận, gửi tệp và phản ứng biểu cảm", icon: IconMessage, category: "core", categoryLabel: "Giao tiếp" },
-  { key: "email", name: "Hộp thư Email", desc: "Thư điện tử doanh nghiệp bảo mật, hộp thư đến/đi và đính kèm tệp", icon: IconEmail, category: "core", categoryLabel: "Giao tiếp" },
+  { key: "email", name: "Thư nội bộ", desc: "Thư trong công ty: hộp thư đến, đã gửi và đính kèm tệp. Chưa gửi ra ngoài", icon: IconEmail, category: "core", categoryLabel: "Giao tiếp" },
   { key: "meetings", name: "Cuộc họp Video", desc: "Họp trực tuyến HD, chia sẻ màn hình, mã hóa đầu cuối LiveKit", icon: IconMeetings, category: "core", categoryLabel: "Hội họp" },
   { key: "rooms", name: "Đặt phòng họp", desc: "Quản lý phòng họp thông minh, trang thiết bị và lịch phòng trụ sở", icon: IconRooms, category: "core", categoryLabel: "Hội họp" },
   { key: "webinar", name: "Hội thảo trực tuyến", desc: "Sân khấu phát sóng quy mô lớn, bình chọn trực tiếp và hỏi đáp", icon: IconWebinar, category: "core", categoryLabel: "Hội họp" },

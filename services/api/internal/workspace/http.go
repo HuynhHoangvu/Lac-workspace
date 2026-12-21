@@ -48,12 +48,12 @@ type assignDeptReq struct {
 }
 
 type tenantDTO struct {
-	ID      string  `json:"id"`
-	Name    string  `json:"name"`
-	Slug    string  `json:"slug"`
-	LogoURL *string `json:"logo_url"`
-	Status  string  `json:"status"`
-	MyRole  string  `json:"my_role,omitempty"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Slug    string   `json:"slug"`
+	LogoURL *string  `json:"logo_url"`
+	Status  string   `json:"status"`
+	MyRole  string   `json:"my_role,omitempty"`
 	IsHR    bool     `json:"is_hr"`
 	Leads   []string `json:"leads"`
 }
