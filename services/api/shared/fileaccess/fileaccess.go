@@ -19,7 +19,7 @@ type Querier interface {
 }
 
 // Each branch repeats the read rule of the module that owns the object; keep them in step.
-// Workspace admins get no shortcut into chats and mail they are not part of.
+// Workspace admins get no shortcut into chats they are not part of.
 // shortcut: the JSONB attachment branches scan the workspace's rows, add GIN indexes when those
 // tables reach hundreds of thousands of rows.
 const countVisible = `
@@ -31,11 +31,6 @@ WHERE f.tenant_id = $1 AND f.id = ANY($2) AND (
              JOIN messages m ON m.id = a.message_id AND m.deleted_at IS NULL
              JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = $3
              WHERE a.file_id = f.id)
-  OR EXISTS (SELECT 1 FROM email_messages e JOIN users u ON u.id = $3
-             WHERE e.tenant_id = $1 AND e.attachments @> jsonb_build_array(jsonb_build_object('id', f.id))
-               AND (lower(e.sender_email) = lower(u.email::text)
-                    OR (e.folder <> 'drafts' AND EXISTS (
-                        SELECT 1 FROM jsonb_array_elements(e.recipients) r WHERE lower(r->>'email') = lower(u.email::text)))))
   OR EXISTS (SELECT 1 FROM archive_records r
              WHERE r.tenant_id = $1 AND r.file_id = f.id
                AND (r.security_level = 'public'
@@ -43,7 +38,6 @@ WHERE f.tenant_id = $1 AND f.id = ANY($2) AND (
                     OR $4 IN ('OWNER','ADMIN')))
   OR ($4 IN ('OWNER','ADMIN') AND EXISTS (
              SELECT 1 FROM attendance_records r WHERE r.tenant_id = $1 AND r.photo_file_id = f.id))
-  OR EXISTS (SELECT 1 FROM webinars w WHERE w.tenant_id = $1 AND w.recording_file_id = f.id)
   OR ($4 <> 'GUEST' AND (
              EXISTS (SELECT 1 FROM slides s WHERE s.tenant_id = $1 AND s.attachments @> jsonb_build_array(f.id))
           OR EXISTS (SELECT 1 FROM meegle_tasks t WHERE t.tenant_id = $1 AND t.attachments @> jsonb_build_array(f.id))))

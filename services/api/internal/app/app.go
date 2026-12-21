@@ -28,11 +28,9 @@ import (
 	"github.com/lark-platform/api/internal/chat"
 	"github.com/lark-platform/api/internal/copilot"
 	"github.com/lark-platform/api/internal/docs"
-	"github.com/lark-platform/api/internal/email"
 	"github.com/lark-platform/api/internal/files"
 	"github.com/lark-platform/api/internal/forms"
 	"github.com/lark-platform/api/internal/iam"
-	"github.com/lark-platform/api/internal/logistics"
 	"github.com/lark-platform/api/internal/meegle"
 	"github.com/lark-platform/api/internal/meetings"
 	"github.com/lark-platform/api/internal/minutes"
@@ -42,7 +40,6 @@ import (
 	"github.com/lark-platform/api/internal/rooms"
 	"github.com/lark-platform/api/internal/slides"
 	"github.com/lark-platform/api/internal/system"
-	"github.com/lark-platform/api/internal/webinar"
 	"github.com/lark-platform/api/internal/workspace"
 	"github.com/lark-platform/api/shared/audit"
 	"github.com/lark-platform/api/shared/config"
@@ -156,12 +153,9 @@ func New(ctx context.Context, d Deps) http.Handler {
 	okrSvc := okr.New(okr.Deps{DB: d.DB})
 	slidesSvc := slides.New(slides.Deps{DB: d.DB})
 	meegleSvc := meegle.New(meegle.Deps{DB: d.DB})
-	webinarSvc := webinar.New(webinar.Deps{DB: d.DB})
-	emailSvc := email.New(email.Deps{DB: d.DB})
 	roomsSvc := rooms.New(rooms.Deps{DB: d.DB})
 	archivesSvc := archives.New(archives.Deps{DB: d.DB})
 	copilotSvc := copilot.New(copilot.Deps{Docs: docsSvc, Limiter: limiter, Audit: auditor, LLM: d.LLM})
-	logisticsSvc := logistics.New(logistics.Deps{DB: d.DB})
 	billingSvc := billing.New(billing.Deps{DB: d.DB})
 
 	authMW := &authz.Middleware{
@@ -220,14 +214,10 @@ func New(ctx context.Context, d Deps) http.Handler {
 		okr.NewModule(okrSvc, authMW.RequireAuth, tenant("okr")),
 		slides.NewModule(slidesSvc, authMW.RequireAuth, tenant("slides")),
 		meegle.NewModule(meegleSvc, authMW.RequireAuth, tenant("meegle")),
-		webinar.NewModule(webinarSvc, authMW.RequireAuth, tenant("webinar")),
-		email.NewModule(emailSvc, authMW.RequireAuth, tenant("email")),
 		rooms.NewModule(roomsSvc, authMW.RequireAuth, tenant("rooms")),
 		copilot.NewModule(copilotSvc, authMW.RequireAuth, tenant("copilot")),
 		archives.NewModule(archivesSvc, authMW.RequireAuth,
 			tenant("records", admin.AuditRoutes(auditor, "archive", admin.ArchivesAuditActions))),
-		logistics.NewModule(logisticsSvc, authMW.RequireAuth,
-			tenant("logistics", admin.AuditRoutes(auditor, "logistics", admin.LogisticsAuditActions))),
 		billing.NewModule(billingSvc, authMW.RequireAuth,
 			tenant("", admin.AuditRoutes(auditor, "billing", admin.BillingAuditActions))),
 		admin.NewModule(adminSvc, checker, authMW.RequireAuth, tenant("")),

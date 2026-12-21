@@ -112,24 +112,11 @@ var PlatformAuditActions = map[string]string{
 	"POST /integrations/webhooks/{id}/deliveries/{deliveryID}/redeliver": "webhook.redelivered",
 }
 
-// Archives, logistics and billing are audited because they hold records, financial decisions
-// and money: every successful mutation leaves an entry.
+// Archives and billing are audited because they hold records and money: every successful mutation leaves an entry.
 var ArchivesAuditActions = map[string]string{
 	"POST /archives":           "archive.created",
 	"POST /archives/{id}/sign": "archive.signed",
 	"DELETE /archives/{id}":    "archive.deleted",
-}
-
-var LogisticsAuditActions = map[string]string{
-	"POST /logistics/shipments":              "shipment.created",
-	"POST /logistics/shipments/{id}/events":  "shipment.event_added",
-	"POST /logistics/vehicles":               "vehicle.created",
-	"PATCH /logistics/vehicles/{id}":         "vehicle.updated",
-	"POST /logistics/hubs":                   "hub.created",
-	"PATCH /logistics/hubs/{id}":             "hub.updated",
-	"POST /logistics/incidents":              "incident.reported",
-	"POST /logistics/incidents/{id}/approve": "incident.approved",
-	"POST /logistics/incidents/{id}/resolve": "incident.resolved",
 }
 
 var BillingAuditActions = map[string]string{

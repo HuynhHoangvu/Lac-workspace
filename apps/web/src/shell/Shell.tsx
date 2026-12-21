@@ -23,13 +23,10 @@ import {
   IconOkr,
   IconSlides,
   IconMeegle,
-  IconWebinar,
-  IconEmail,
   IconRooms,
   IconApps,
   IconHome,
   IconLogout,
-  IconTruck,
   IconArchive,
   IconFolder,
   IconChevronLeft,
@@ -70,7 +67,6 @@ const coreDailyNav: NavItem[] = [
   { to: "/", label: "Bàn làm việc", icon: IconApps },
   { to: "/messenger", label: "Tin nhắn", icon: IconMessage, product: "chat" },
   { to: "/announcements", label: "Thông báo chung", icon: IconRadio },
-  { to: "/email", label: "Thư nội bộ", icon: IconEmail, product: "email" },
   { to: "/attendance", label: "Chấm công", icon: IconClock, product: "attendance" },
   { to: "/calendar", label: "Lịch & Cuộc họp", icon: IconCalendar, product: "calendar" },
   { to: "/docs", label: "Tài liệu", icon: IconDocs, product: "docs" },
@@ -89,7 +85,6 @@ const extendedAppCategories: AppCategory[] = [
     items: [
       { to: "/messenger", label: "Tin nhắn", icon: IconMessage, product: "chat" },
       { to: "/announcements", label: "Thông báo chung", icon: IconRadio },
-      { to: "/email", label: "Thư nội bộ", icon: IconEmail, product: "email" },
       { to: "/copilot", label: "Trợ lý AI", icon: IconCopilot, product: "copilot" },
     ],
   },
@@ -100,7 +95,6 @@ const extendedAppCategories: AppCategory[] = [
       { to: "/meetings", label: "Họp video", icon: IconMeetings, product: "meetings" },
       { to: "/rooms", label: "Đặt phòng họp", icon: IconRooms, product: "rooms" },
       { to: "/minutes", label: "Biên bản họp", icon: IconMinutes, product: "minutes" },
-      { to: "/webinar", label: "Hội thảo trực tuyến", icon: IconWebinar, product: "webinar" },
     ],
   },
   {
@@ -127,7 +121,6 @@ const extendedAppCategories: AppCategory[] = [
     items: [
       { to: "/attendance", label: "Chấm công", icon: IconClock, product: "attendance" },
       { to: "/approval", label: "Phê duyệt", icon: IconApproval, product: "approval" },
-      { to: "/logistics", label: "Vận tải", icon: IconTruck, product: "logistics" },
     ],
   },
 ];

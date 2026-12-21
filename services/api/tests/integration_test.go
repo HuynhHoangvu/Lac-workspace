@@ -484,7 +484,6 @@ func seedWorkspace(t *testing.T, srv *httptest.Server, spy *mailSpy) (a, b *clie
 			bobID = m["user_id"].(string)
 		}
 	}
-	a.do("PATCH", "/admin/settings/products", map[string]any{"products": map[string]any{"logistics": true, "webinar": true}}) // off by default; these tests cover them
 	return
 }
 

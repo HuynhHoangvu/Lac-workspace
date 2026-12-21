@@ -29,7 +29,6 @@ class _AppItem {
 
 const _allApps = <_AppItem>[
   _AppItem(name: 'Tin nhắn', desc: 'Chat nhóm, luồng thảo luận realtime', icon: LucideIcons.messageSquare, group: 'Giao tiếp', productKey: 'chat', nativeTab: 0, webPath: '/messenger'),
-  _AppItem(name: 'Hộp thư Email', desc: 'Webmail doanh nghiệp', icon: LucideIcons.mail, group: 'Giao tiếp', productKey: 'email', webPath: '/email'),
   _AppItem(name: 'Cuộc họp', desc: 'Họp video LiveKit, chia sẻ màn hình', icon: LucideIcons.video, group: 'Giao tiếp', productKey: 'meetings', webPath: '/meetings'),
   _AppItem(name: 'Đặt Phòng Họp', desc: 'Quản lý phòng họp & thiết bị', icon: LucideIcons.doorOpen, group: 'Giao tiếp', productKey: 'rooms', webPath: '/rooms'),
   _AppItem(name: 'Lịch', desc: 'Lịch làm việc, mời họp', icon: LucideIcons.calendar, group: 'Giao tiếp', productKey: 'calendar', webPath: '/calendar'),
@@ -41,7 +40,6 @@ const _allApps = <_AppItem>[
   _AppItem(name: 'Mục tiêu OKR', desc: 'Mục tiêu & kết quả then chốt', icon: LucideIcons.target, group: 'Chiến lược', productKey: 'okr', webPath: '/okr'),
   _AppItem(name: 'Chấm công', desc: 'Chấm vào/ra theo khu vực GPS', icon: LucideIcons.clock, group: 'Nhân sự', productKey: 'attendance', nativeTab: 2, webPath: '/attendance'),
   _AppItem(name: 'Phê duyệt', desc: 'Đơn từ, nghỉ phép, tạm ứng', icon: LucideIcons.checkSquare, group: 'Nhân sự', productKey: 'approval', nativeTab: 3, webPath: '/approval'),
-  _AppItem(name: 'Logistics', desc: 'Vận đơn, đội xe & kho bãi', icon: LucideIcons.truck, group: 'Vận hành', productKey: 'logistics', webPath: '/logistics'),
   _AppItem(name: 'Trợ lý AI', desc: 'Hỏi đáp & thao tác bằng AI', icon: LucideIcons.sparkles, group: 'Trợ lý', productKey: 'copilot', nativeTab: 4, webPath: '/copilot'),
 ];
 

@@ -24,10 +24,7 @@ const MinutesPage = lazy(() => import("./pages/MinutesPage").then((m) => ({ defa
 const OkrPage = lazy(() => import("./pages/OkrPage").then((m) => ({ default: m.OkrPage })));
 const SlidesPage = lazy(() => import("./pages/SlidesPage").then((m) => ({ default: m.SlidesPage })));
 const MeeglePage = lazy(() => import("./pages/MeeglePage").then((m) => ({ default: m.MeeglePage })));
-const WebinarPage = lazy(() => import("./pages/WebinarPage").then((m) => ({ default: m.WebinarPage })));
-const EmailPage = lazy(() => import("./pages/EmailPage").then((m) => ({ default: m.EmailPage })));
 const RoomsPage = lazy(() => import("./pages/RoomsPage").then((m) => ({ default: m.RoomsPage })));
-const LogisticsPage = lazy(() => import("./pages/LogisticsPage").then((m) => ({ default: m.LogisticsPage })));
 const RecordsPage = lazy(() => import("./pages/RecordsPage").then((m) => ({ default: m.RecordsPage })));
 const DrivePage = lazy(() => import("./pages/DrivePage").then((m) => ({ default: m.DrivePage })));
 const WorkplacePage = lazy(() => import("./pages/WorkplacePage").then((m) => ({ default: m.WorkplacePage })));
@@ -150,10 +147,7 @@ export function App() {
           <Route path="okr" element={<PageFade><Product name="okr"><OkrPage /></Product></PageFade>} />
           <Route path="slides" element={<PageFade><Product name="slides"><SlidesPage /></Product></PageFade>} />
           <Route path="meegle" element={<PageFade><Product name="meegle"><MeeglePage /></Product></PageFade>} />
-          <Route path="webinar" element={<PageFade><Product name="webinar"><WebinarPage /></Product></PageFade>} />
-          <Route path="email" element={<PageFade><Product name="email"><EmailPage /></Product></PageFade>} />
           <Route path="rooms" element={<PageFade><Product name="rooms"><RoomsPage /></Product></PageFade>} />
-          <Route path="logistics" element={<PageFade><Product name="logistics"><LogisticsPage /></Product></PageFade>} />
           <Route path="records" element={<PageFade><Product name="records"><RecordsPage /></Product></PageFade>} />
           <Route path="drive" element={<PageFade><DrivePage /></PageFade>} />
           <Route path="copilot" element={<PageFade><Product name="copilot"><CopilotPage /></Product></PageFade>} />

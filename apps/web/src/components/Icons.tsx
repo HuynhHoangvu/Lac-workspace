@@ -294,24 +294,7 @@ export function IconMeegle(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function IconWebinar(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" {...props}>
-      <path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.934a.5.5 0 0 0-.777-.416L16 11" />
-      <rect x="2" y="6" width="14" height="12" rx="2" />
-      <circle cx="9" cy="12" r="2" />
-    </svg>
-  );
-}
 
-export function IconEmail(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" {...props}>
-      <rect width="20" height="16" x="2" y="4" rx="2" />
-      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-    </svg>
-  );
-}
 
 export function IconRooms(props: SVGProps<SVGSVGElement>) {
   return (
@@ -507,16 +490,6 @@ export function IconThumbUp(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function IconTruck(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" {...props}>
-      <rect x="1" y="3" width="15" height="13" rx="2" />
-      <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
-      <circle cx="5.5" cy="18.5" r="2.5" />
-      <circle cx="18.5" cy="18.5" r="2.5" />
-    </svg>
-  );
-}
 
 export function IconBox(props: SVGProps<SVGSVGElement>) {
   return (

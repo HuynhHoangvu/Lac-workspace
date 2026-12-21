@@ -10,16 +10,13 @@ import {
   IconMeetings,
   IconMessage,
   IconWorkflow,
-  IconEmail,
   IconRooms,
-  IconWebinar,
   IconMinutes,
   IconOkr,
   IconSlides,
   IconMeegle,
   IconApproval,
   IconForms,
-  IconTruck,
   IconShoppingBag,
   IconFactory,
   IconBuilding,
@@ -43,10 +40,8 @@ type ProductItem = {
 const allProducts: ProductItem[] = [
   // ── CORE WORKPLACE MODULES ──────────────────────────────────────────────────
   { key: "chat", name: "Tin nhắn", desc: "Nhắn tin nhóm, luồng thảo luận, gửi tệp và phản ứng biểu cảm", icon: IconMessage, category: "core", categoryLabel: "Giao tiếp" },
-  { key: "email", name: "Thư nội bộ", desc: "Thư trong công ty: hộp thư đến, đã gửi và đính kèm tệp. Chưa gửi ra ngoài", icon: IconEmail, category: "core", categoryLabel: "Giao tiếp" },
   { key: "meetings", name: "Cuộc họp Video", desc: "Họp trực tuyến HD, chia sẻ màn hình, mã hóa đầu cuối LiveKit", icon: IconMeetings, category: "core", categoryLabel: "Hội họp" },
   { key: "rooms", name: "Đặt phòng họp", desc: "Quản lý phòng họp thông minh, trang thiết bị và lịch phòng trụ sở", icon: IconRooms, category: "core", categoryLabel: "Hội họp" },
-  { key: "webinar", name: "Hội thảo trực tuyến", desc: "Sân khấu phát sóng quy mô lớn, bình chọn trực tiếp và hỏi đáp", icon: IconWebinar, category: "core", categoryLabel: "Hội họp" },
   { key: "calendar", name: "Lịch biểu", desc: "Lịch làm việc cá nhân & đội ngũ, mời họp, đồng bộ sự kiện", icon: IconCalendar, category: "core", categoryLabel: "Lịch biểu" },
   { key: "docs", name: "Tài liệu & Wiki", desc: "Soạn thảo đồng thời thời gian thực, chế độ trang A4, xuất docx", icon: IconDocs, category: "core", categoryLabel: "Văn phòng" },
   { key: "slides", name: "Trình chiếu", desc: "Biên tập thuyết trình, chế độ toàn màn hình có ghi chú diễn giả, xuất pptx", icon: IconSlides, category: "core", categoryLabel: "Văn phòng" },
@@ -62,7 +57,6 @@ const allProducts: ProductItem[] = [
   { key: "records", name: "Lưu trữ & Hồ sơ Văn phòng", desc: "Tủ hồ sơ số hóa, quản lý hồ sơ pháp lý, hợp đồng, chứng từ thuế theo thời hạn bảo quản và RBAC", icon: IconArchive, category: "core", categoryLabel: "Văn phòng" },
 
   // ── INDUSTRY VERTICAL SOLUTIONS ─────────────────────────────────────────────
-  { key: "logistics", name: "Logistics & Chuỗi Cung Ứng", desc: "Quản lý vận đơn, điều phối đội xe GPS, mạng lưới kho bãi và chứng từ giao hàng e-POD", icon: IconTruck, category: "industry", categoryLabel: "Vận tải - Giao nhận" },
   { key: "retail", name: "Bán lẻ & Chuỗi Cửa Hàng", desc: "Quản lý điểm bán lẻ (POS), danh mục sản phẩm, tồn kho cửa hàng và doanh thu chuỗi", icon: IconShoppingBag, category: "industry", categoryLabel: "Bán lẻ & Tiêu dùng" },
   { key: "manufacturing", name: "Sản xuất & Nhà máy", desc: "Kế hoạch sản xuất phân xưởng, theo dõi tiến độ chuyền, bảo trì máy móc và an toàn lao động", icon: IconFactory, category: "industry", categoryLabel: "Sản xuất - Chế tạo" },
   { key: "real_estate", name: "Bất động sản & Xây dựng", desc: "Quản lý bảng hàng dự án căn hộ/đất nền, tiến độ thi công công trình và hoa hồng môi giới", icon: IconBuilding, category: "industry", categoryLabel: "Bất động sản" },
@@ -137,7 +131,7 @@ export function ProductsPage() {
           <IconSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <input
             type="text"
-            placeholder="Tìm ứng dụng hoặc ngành nghề (Logistics, Bán lẻ, Y tế...)"
+            placeholder="Tìm ứng dụng hoặc ngành nghề (Bán lẻ, Y tế...)"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="input-mobile-safe w-full rounded-xl border border-slate-200 bg-white pl-10 pr-4 py-2 text-slate-800 placeholder-slate-400 focus:border-black focus:outline-none"

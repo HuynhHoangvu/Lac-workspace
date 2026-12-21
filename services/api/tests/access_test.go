@@ -91,20 +91,11 @@ func TestIntegrationFileAccessFollowsItsObject(t *testing.T) {
 	// Attaching a file you cannot open must not become a way to open it.
 	dm2 := dataMap(want(t, dan, 201, "POST", "/conversations", map[string]any{"type": "DIRECT", "user_id": bobID}))["id"].(string)
 	want(t, dan, 400, "POST", "/conversations/"+dm2+"/messages", map[string]any{"content": "x", "file_ids": []string{secret}})
-	want(t, dan, 422, "POST", "/email/messages", map[string]any{
-		"recipients": []map[string]any{{"email": "dan@chat.io"}}, "subject": "x", "attachments": []map[string]any{{"id": secret, "name": "x"}}})
 	want(t, dan, 422, "POST", "/archives", map[string]any{"title": "x", "category": "hop_dong", "file_id": secret})
 	prj := dataMap(want(t, dan, 201, "POST", "/meegle/projects", map[string]any{"name": "P", "key": "P"}))["id"].(string)
 	task := dataMap(want(t, dan, 201, "POST", "/meegle/projects/"+prj+"/tasks", map[string]any{"title": "T"}))["id"].(string)
 	want(t, dan, 404, "PATCH", "/meegle/tasks/"+task, map[string]any{"attachments": []string{secret}})
 	want(t, dan, 404, "GET", "/files/"+secret, nil)
-
-	// Mail: sender and recipients.
-	mailed := upload(t, bob, "thu.txt", nil)
-	want(t, bob, 200, "POST", "/email/messages", map[string]any{
-		"recipients": []map[string]any{{"email": "Carol@chat.io"}}, "subject": "x", "attachments": []map[string]any{{"id": mailed, "name": "x"}}})
-	want(t, carol, 200, "GET", "/files/"+mailed, nil)
-	want(t, dan, 404, "GET", "/files/"+mailed, nil)
 
 	// A confidential record, and an attendance photo: admins only.
 	rec := upload(t, owner, "mat.txt", nil)
@@ -152,8 +143,8 @@ func TestIntegrationGuestCannotChangeData(t *testing.T) {
 		{"POST", "/files/folders"}, {"DELETE", "/files/x"}, {"DELETE", "/files/folders/x"},
 		{"POST", "/minutes"}, {"DELETE", "/minutes/x"}, {"POST", "/slides/decks"}, {"DELETE", "/slides/decks/x"},
 		{"POST", "/meegle/projects"}, {"DELETE", "/meegle/projects/x"}, {"DELETE", "/meegle/tasks/x"},
-		{"DELETE", "/webinars/webinars/x"}, {"DELETE", "/rooms/rooms/x"}, {"POST", "/rooms/rooms/x/bookings"},
-		{"POST", "/okr/objectives"}, {"DELETE", "/okr/objectives/x"}, {"POST", "/email/messages"},
+		{"DELETE", "/rooms/rooms/x"}, {"POST", "/rooms/rooms/x/bookings"},
+		{"POST", "/okr/objectives"}, {"DELETE", "/okr/objectives/x"},
 		{"POST", "/calendar/events"}, {"DELETE", "/calendar/events/x"}, {"POST", "/meetings"},
 		{"POST", "/attendance/clock"}, {"POST", "/approval/requests"}, {"POST", "/conversations"}, {"POST", "/documents"},
 	} {
@@ -191,8 +182,6 @@ func TestIntegrationMembersCannotChangeOthersWork(t *testing.T) {
 	deck := mk(bob, "/slides/decks", map[string]any{"title": "D"})
 	prj := mk(bob, "/meegle/projects", map[string]any{"name": "P", "key": "P"})
 	task := mk(bob, "/meegle/projects/"+prj+"/tasks", map[string]any{"title": "T"})
-	webinar := mk(bob, "/webinars/webinars", map[string]any{"title": "W"})
-	question := mk(dan, "/webinars/webinars/"+webinar+"/qa", map[string]any{"question": "?"})
 	room := mk(owner, "/rooms/rooms", map[string]any{"name": "R"})
 	booking := mk(bob, "/rooms/rooms/"+room+"/bookings", map[string]any{"title": "B"})
 	record := mk(bob, "/archives", map[string]any{"title": "HĐ", "category": "hop_dong"})
@@ -208,8 +197,6 @@ func TestIntegrationMembersCannotChangeOthersWork(t *testing.T) {
 		{"PATCH", "/okr/key-results/" + kr, map[string]any{"title": "x"}},
 		{"PATCH", "/minutes/" + minute, map[string]any{"title": "x"}},
 		{"PATCH", "/meegle/projects/" + prj, map[string]any{"name": "x"}},
-		{"POST", "/webinars/webinars/" + webinar + "/status", map[string]any{"status": "live"}},
-		{"POST", "/webinars/webinars/qa/" + question + "/answer", map[string]any{"answer": "x"}},
 		{"POST", "/archives/" + record + "/sign", nil},
 		{"DELETE", "/okr/key-results/" + kr, nil},
 		{"DELETE", "/okr/objectives/" + obj, nil},
@@ -217,7 +204,6 @@ func TestIntegrationMembersCannotChangeOthersWork(t *testing.T) {
 		{"DELETE", "/slides/decks/" + deck, nil},
 		{"DELETE", "/meegle/tasks/" + task, nil},
 		{"DELETE", "/meegle/projects/" + prj, nil},
-		{"DELETE", "/webinars/webinars/" + webinar, nil},
 		{"DELETE", "/rooms/rooms/bookings/" + booking, nil},
 	}
 	for _, s := range steps {

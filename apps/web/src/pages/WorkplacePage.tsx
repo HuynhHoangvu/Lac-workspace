@@ -14,9 +14,7 @@ import {
   IconOkr,
   IconSlides,
   IconMeegle,
-  IconWebinar,
   IconRadio,
-  IconEmail,
   IconRooms,
   IconCopilot,
   IconDocs,
@@ -24,7 +22,6 @@ import {
   IconMessage,
   IconSearch,
   IconWorkflow,
-  IconTruck,
   IconArchive,
   IconFolder,
   IconArrowRight,
@@ -42,13 +39,11 @@ type App = {
 // Same five groups as the app menu (plan 5c).
 const apps: App[] = [
   { to: "/messenger", name: "Tin nhắn", desc: "Nhắn tin nhóm, luồng thảo luận", icon: IconMessage, product: "chat", group: "Giao tiếp" },
-  { to: "/email", name: "Thư nội bộ", desc: "Thư trong công ty, đính kèm tệp", icon: IconEmail, product: "email", group: "Giao tiếp" },
   { to: "/copilot", name: "Trợ lý AI", desc: "Hỏi đáp và thao tác bằng AI", icon: IconCopilot, product: "copilot", group: "Giao tiếp" },
   { to: "/calendar", name: "Lịch", desc: "Lịch làm việc, mời họp", icon: IconCalendar, product: "calendar", group: "Lịch và họp" },
   { to: "/meetings", name: "Họp video", desc: "Họp video, chia sẻ màn hình", icon: IconMeetings, product: "meetings", group: "Lịch và họp" },
   { to: "/rooms", name: "Đặt phòng họp", desc: "Phòng họp, thiết bị và lịch phòng", icon: IconRooms, product: "rooms", group: "Lịch và họp" },
   { to: "/minutes", name: "Biên bản họp", desc: "Ghi chép và tóm tắt cuộc họp", icon: IconMinutes, product: "minutes", group: "Lịch và họp" },
-  { to: "/webinar", name: "Hội thảo trực tuyến", desc: "Phát trực tiếp, hỏi đáp và bình chọn", icon: IconWebinar, product: "webinar", group: "Lịch và họp" },
   { to: "/docs", name: "Tài liệu", desc: "Tài liệu và kho tri thức cộng tác", icon: IconDocs, product: "docs", group: "Tài liệu" },
   { to: "/drive", name: "Kho tệp", desc: "Thư mục và tệp tới 1 GB", icon: IconFolder, group: "Tài liệu" },
   { to: "/slides", name: "Trình chiếu", desc: "Thuyết trình trực quan", icon: IconSlides, product: "slides", group: "Tài liệu" },
@@ -61,7 +56,6 @@ const apps: App[] = [
   { to: "/announcements", name: "Thông báo chung", desc: "Thông báo cả công ty, có xác nhận đã đọc", icon: IconRadio, group: "Công ty" },
   { to: "/attendance", name: "Chấm công", desc: "Chấm vào/ra theo khu vực GPS", icon: IconClock, product: "attendance", group: "Công ty" },
   { to: "/approval", name: "Phê duyệt", desc: "Đơn từ, nghỉ phép, tạm ứng", icon: IconApproval, product: "approval", group: "Công ty" },
-  { to: "/logistics", name: "Vận tải", desc: "Vận đơn, đội xe, kho bãi", icon: IconTruck, product: "logistics", group: "Công ty" },
 ];
 
 export function WorkplacePage() {

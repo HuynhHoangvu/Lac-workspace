@@ -22,7 +22,6 @@ const (
 	MeegleTasks    Table = "meegle_tasks"
 	SlideDecks     Table = "slide_decks"
 	Slides         Table = "slides"
-	Webinars       Table = "webinars"
 	OKRCycles      Table = "okr_cycles"
 	OKRObjectives  Table = "okr_objectives"
 	Files          Table = "files"
@@ -33,7 +32,7 @@ const (
 
 var known = map[Table]bool{
 	MeegleProjects: true, MeegleSprints: true, MeegleTasks: true, SlideDecks: true, Slides: true,
-	Webinars: true, OKRCycles: true, OKRObjectives: true, Files: true, Meetings: true, WikiSpaces: true, Departments: true,
+	OKRCycles: true, OKRObjectives: true, Files: true, Meetings: true, WikiSpaces: true, Departments: true,
 }
 
 // Querier is satisfied by *pgxpool.Pool and pgx.Tx.

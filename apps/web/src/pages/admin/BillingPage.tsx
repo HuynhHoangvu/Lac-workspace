@@ -44,14 +44,6 @@ const initialLicenses: LicenseItem[] = [
     desc: "14 phân hệ văn phòng cơ bản không giới hạn số lượng tài liệu và dự án.",
   },
   {
-    id: "logistics",
-    name: "LẠC Logistics & Quản Lý Đội Xe GPS",
-    category: "vertical",
-    status: "included",
-    adminToggleControl: "full",
-    desc: "Vận đơn điện tử, điều phối tài xế, trạm trung chuyển và e-POD.",
-  },
-  {
     id: "records",
     name: "Lưu Trữ & Hồ Sơ Văn Phòng Số Hóa (Archives)",
     category: "vertical",

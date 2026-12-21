@@ -104,7 +104,7 @@ func TestIntegrationRequestBodyIsBounded(t *testing.T) {
 	srv, spy, _ := setup(t)
 	a, _, _, _, _ := seedWorkspace(t, srv, spy)
 	huge := string(make([]byte, 6<<20))
-	for _, p := range []string{"/rooms/rooms", "/email/messages", "/webinars/webinars"} {
+	for _, p := range []string{"/rooms/rooms", "/archives", "/okr/cycles"} {
 		resp, _ := a.do("POST", p, map[string]any{"name": huge, "title": huge, "subject": huge, "body": huge})
 		if resp.StatusCode/100 == 2 {
 			t.Errorf("POST %s with a 6 MB body was accepted: %d", p, resp.StatusCode)
@@ -157,68 +157,13 @@ func TestIntegrationFilesConfirmTrustsStorageNotClient(t *testing.T) {
 	}
 }
 
-// Invariant: an email is visible only to its sender and its recipients, never to the rest of the workspace.
-func TestIntegrationEmailIsPrivateToParticipants(t *testing.T) {
-	srv, spy, _ := setup(t)
-	alice, bob, _, _, _ := seedWorkspace(t, srv, spy) // alice sends to nobody in particular
-	carol, _ := addMember(t, srv, spy, alice, "carol@chat.io", "Carol")
-
-	resp, body := alice.do("POST", "/email/messages", map[string]any{
-		"recipients": []map[string]any{{"email": "carol@chat.io", "name": "Carol"}},
-		"subject":    "Lương Q4 (mật)", "body_text": "Con số nhạy cảm", "body_html": "<p>Con số nhạy cảm</p>",
-	})
-	if resp.StatusCode/100 != 2 {
-		t.Fatalf("send: %d %#v", resp.StatusCode, body)
-	}
-	id := dataMap(body)["id"].(string)
-
-	seen := func(c *client, folder string) bool {
-		_, b := c.do("GET", "/email/messages?folder="+folder, nil)
-		for _, raw := range dataList(b) {
-			if raw.(map[string]any)["id"] == id {
-				return true
-			}
-		}
-		return false
-	}
-	if seen(bob, "inbox") || seen(bob, "sent") {
-		t.Error("an uninvolved member can list someone else's email")
-	}
-	if resp, _ := bob.do("GET", "/email/messages/"+id, nil); resp.StatusCode == 200 {
-		t.Error("an uninvolved member can open someone else's email")
-	}
-	if resp, _ := bob.do("DELETE", "/email/messages/"+id, nil); resp.StatusCode/100 == 2 {
-		t.Error("an uninvolved member can delete someone else's email")
-	}
-	if !seen(alice, "sent") {
-		t.Error("the sender lost sight of her own email")
-	}
-	if !seen(carol, "inbox") {
-		t.Error("a recipient cannot see an email addressed to her")
-	}
-	// A draft is private to its author even when it already names recipients.
-	_, body = alice.do("POST", "/email/messages", map[string]any{
-		"recipients": []map[string]any{{"email": "carol@chat.io", "name": "Carol"}}, "subject": "Nháp", "is_draft": true,
-	})
-	draft := dataMap(body)["id"].(string)
-	if resp, _ := carol.do("GET", "/email/messages/"+draft, nil); resp.StatusCode == 200 {
-		t.Error("a recipient can read the author's unsent draft")
-	}
-}
-
-// Invariant: records attributed to a user carry that user's real name, and mail is sent from the
-// sender's own address. (Six modules once looked up a column that does not exist and silently fell
-// back to "Người dùng" / user@lacplatform.com.)
+// Invariant: records attributed to a user carry that user's real name. (Six modules once looked
+// up a column that does not exist and silently fell back to "Người dùng" / user@lacplatform.com.)
 func TestIntegrationRecordsCarryTheRealUserIdentity(t *testing.T) {
 	srv, spy, _ := setup(t)
 	a, _, _, _, _ := seedWorkspace(t, srv, spy)
 
-	_, body := a.do("POST", "/email/messages", map[string]any{"recipients": []map[string]any{{"email": "x@y.io"}}, "subject": "s"})
-	m := dataMap(body)
-	if m["sender_email"] != "alice@chat.io" || m["sender_name"] != "Alice" {
-		t.Errorf("email sender = %v / %v, want alice@chat.io / Alice", m["sender_email"], m["sender_name"])
-	}
-	_, body = a.do("POST", "/rooms/rooms", map[string]any{"name": "P"})
+	_, body := a.do("POST", "/rooms/rooms", map[string]any{"name": "P"})
 	room := dataMap(body)["id"].(string)
 	at := time.Now().Add(96 * time.Hour)
 	_, body = a.do("POST", "/rooms/rooms/"+room+"/bookings", map[string]any{"title": "t", "start_time": at, "end_time": at.Add(time.Hour)})

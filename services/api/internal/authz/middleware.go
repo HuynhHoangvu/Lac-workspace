@@ -95,13 +95,9 @@ var guestWrites = regexp.MustCompile(`^/api/v1/(` + strings.Join([]string{
 	`files/[^/]+/confirm`,
 	`calendar/events/[^/]+/rsvp`,
 	`documents/[^/]+/collab-token`,
-	`email/messages/[^/]+/(read|star)`,
 	`forms/[^/]+/responses`,
 	`meetings/[^/]+/token`,
 	`notifications/.+`,
-	`webinars/[^/]+/(register|qa)`,
-	`webinars/qa/[^/]+/upvote`,
-	`webinars/polls/[^/]+/vote`,
 }, "|") + `)$`)
 
 func guestMayNot(r *http.Request, role string) bool {

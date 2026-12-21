@@ -26,23 +26,17 @@ type Company struct {
 // Service.Gate (copilot is UI-only: the MCP server has its own auth).
 var ProductKeys = []string{
 	"chat", "docs", "base", "meetings", "calendar", "attendance", "approval", "forms",
-	"minutes", "okr", "slides", "meegle", "webinar", "email", "rooms", "copilot", "automations",
-	"records", "logistics", "retail", "manufacturing", "real_estate", "education", "hospitality", "healthcare",
+	"minutes", "okr", "slides", "meegle", "rooms", "copilot", "automations",
+	"records", "retail", "manufacturing", "real_estate", "education", "hospitality", "healthcare",
 }
 
 // Products maps a product key to whether it is enabled. Missing keys default
-// to enabled so new products appear switched on for existing tenants, except
-// the niche ones below that most offices never use: an admin turns those on.
+// to enabled so new products appear switched on for existing tenants.
 type Products map[string]bool
-
-var offByDefault = map[string]bool{"logistics": true, "webinar": true}
 
 func (p Products) Enabled(key string) bool {
 	v, ok := p[key]
-	if !ok {
-		return !offByDefault[key]
-	}
-	return v
+	return !ok || v
 }
 
 // Security is the tenant security policy.

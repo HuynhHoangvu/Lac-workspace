@@ -1,9 +1,6 @@
 package tests
 
-import (
-	"testing"
-	"time"
-)
+import "testing"
 
 // A user of workspace A must not be able to write into objects that belong to workspace B by
 // supplying B's ids. Row-level security only checks the new row's own tenant_id, so every
@@ -16,7 +13,6 @@ func TestIntegrationCrossTenantParentIDs(t *testing.T) {
 	registerAndLogin(t, attacker, "mallory@evil.io", "Mallory")
 	_, body := attacker.do("POST", "/workspaces", map[string]any{"name": "Evil Co", "slug": "evil-co"})
 	attacker.ws = dataMap(body)["id"].(string)
-	attacker.do("PATCH", "/admin/settings/products", map[string]any{"products": map[string]any{"logistics": true, "webinar": true}})
 
 	create := func(path string, in map[string]any) string {
 		resp, body := victim.do("POST", path, in)
@@ -27,8 +23,6 @@ func TestIntegrationCrossTenantParentIDs(t *testing.T) {
 	}
 	project := create("/meegle/projects", map[string]any{"name": "Dự án B", "key": "BBB"})
 	deck := create("/slides/decks", map[string]any{"title": "Deck B"})
-	start := time.Now().Add(24 * time.Hour)
-	webinar := create("/webinars/webinars", map[string]any{"title": "Webinar B", "scheduled_start": start, "scheduled_end": start.Add(time.Hour)})
 	cycle := create("/okr/cycles", map[string]any{"title": "Q1", "start_date": "2030-01-01", "end_date": "2030-03-31"})
 	objective := create("/okr/objectives", map[string]any{"cycle_id": cycle, "title": "Mục tiêu B", "level": "company"})
 
@@ -39,9 +33,6 @@ func TestIntegrationCrossTenantParentIDs(t *testing.T) {
 		{"meegle task in foreign project", "/meegle/projects/" + project + "/tasks", map[string]any{"title": "junk"}},
 		{"meegle sprint in foreign project", "/meegle/projects/" + project + "/sprints", map[string]any{"name": "junk"}},
 		{"slide in foreign deck", "/slides/decks/" + deck + "/slides", map[string]any{"layout": "blank"}},
-		{"register to foreign webinar", "/webinars/webinars/" + webinar + "/register", map[string]any{"name": "x", "email": "x@evil.io"}},
-		{"question on foreign webinar", "/webinars/webinars/" + webinar + "/qa", map[string]any{"question": "junk?"}},
-		{"poll on foreign webinar", "/webinars/webinars/" + webinar + "/polls", map[string]any{"question": "junk?", "options": []string{"a", "b"}}},
 		{"key result on foreign objective", "/okr/key-results", map[string]any{"objective_id": objective, "title": "junk", "type": "number"}},
 		{"objective in foreign cycle", "/okr/objectives", map[string]any{"cycle_id": cycle, "title": "junk", "level": "company"}},
 	}
@@ -62,7 +53,6 @@ func TestIntegrationCrossTenantParentIDsDocsBaseFormsChat(t *testing.T) {
 	registerAndLogin(t, attacker, "mallory@evil.io", "Mallory")
 	_, body := attacker.do("POST", "/workspaces", map[string]any{"name": "Evil Co", "slug": "evil-co"})
 	attacker.ws = dataMap(body)["id"].(string)
-	attacker.do("PATCH", "/admin/settings/products", map[string]any{"products": map[string]any{"logistics": true, "webinar": true}})
 	_, me := attacker.do("GET", "/me", nil)
 	attackerID := dataMap(me)["id"].(string)
 
