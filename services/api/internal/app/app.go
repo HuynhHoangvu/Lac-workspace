@@ -145,6 +145,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 	meetingsSvc.OnJoin(calendarSvc.MeetingStarted)
 	attendanceSvc := attendance.New(attendance.Deps{
 		DB: d.DB, Files: filesSvc, Notifier: attendanceNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed,
+		WebBaseURL: cfg.WebBaseURL,
 	})
 	go attendanceSvc.RunReminders(ctx, 5*time.Minute)
 	approvalSvc := approval.New(approval.Deps{DB: d.DB, Notifier: approvalNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed})
