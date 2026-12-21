@@ -26,6 +26,8 @@ export type FormSettings = {
   require_login: boolean;
   notify_on_submit: boolean;
   submit_button?: string;
+  /** Base table every new response is copied into; changed only through useLinkFormBase. */
+  base_table_id?: string;
 };
 
 export type Form = {
@@ -180,5 +182,16 @@ export function useSubmitFormResponse() {
       qc.invalidateQueries({ queryKey: ["forms", ws, "stats", vars.formId] });
       qc.invalidateQueries({ queryKey: ["forms", ws, "list"] });
     },
+  });
+}
+
+/** Sends each new response into a Base table (adding the columns it lacks); "" unlinks. */
+export function useLinkFormBase(formId: string) {
+  const ws = useWs();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (tableId: string) =>
+      api<Form>(`/forms/${formId}/base-table`, { method: "PUT", body: JSON.stringify({ table_id: tableId }) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["forms", ws] }),
   });
 }

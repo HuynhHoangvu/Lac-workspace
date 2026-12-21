@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { useActiveWorkspace } from "./activeWorkspace";
@@ -221,4 +222,34 @@ export function useReorderSlides() {
       void qc.invalidateQueries({ queryKey: ["slide-deck", wsId, vars.deckId] });
     },
   });
+}
+
+export type SlideEditing = { slide_id: string; editing_by: string; editing_name: string; mine: boolean };
+
+/**
+ * One person edits a slide at a time. While the slide is open this keeps claiming it every 10 s (the
+ * server lets a claim lapse after 30 s) and says who holds it; leaving the slide frees it. While
+ * someone else holds it, the deck is refreshed with each check so their edits show up.
+ */
+export function useSlideEditing(slideId?: string) {
+  const qc = useQueryClient();
+  const wsId = useActiveWorkspace((s) => s.id);
+  const q = useQuery<SlideEditing>({
+    queryKey: ["slide-editing", wsId, slideId],
+    queryFn: async () => {
+      const e = await api<SlideEditing>(`/slides/slides/${slideId}/editing`, { method: "POST" });
+      if (!e.mine) void qc.invalidateQueries({ queryKey: ["slide-deck", wsId] });
+      return e;
+    },
+    enabled: !!wsId && !!slideId,
+    refetchInterval: 10_000,
+    gcTime: 0,
+  });
+  useEffect(() => {
+    if (!slideId) return;
+    return () => {
+      void api(`/slides/slides/${slideId}/editing`, { method: "DELETE" }).catch(() => undefined);
+    };
+  }, [slideId]);
+  return q.data;
 }

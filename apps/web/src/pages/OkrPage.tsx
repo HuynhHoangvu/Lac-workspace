@@ -1,5 +1,6 @@
 import { confirmDialog } from "../components/confirm";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   KeyResult,
@@ -74,6 +75,13 @@ export function OkrPage() {
     q: search || undefined,
   });
   const { data: treeData, isLoading: treeLoading } = useOkrTree(cycleId);
+
+  // The weekly reminder links here with ?objective=: bring that objective into view once it loads.
+  const [params] = useSearchParams();
+  const focusId = params.get("objective");
+  useEffect(() => {
+    if (focusId && objectives) document.getElementById("okr-" + focusId)?.scrollIntoView({ block: "center" });
+  }, [focusId, objectives]);
 
   // Modals state
   const [showCreateObj, setShowCreateObj] = useState(false);
@@ -416,7 +424,7 @@ function ObjectiveCard({
   const levelInfo = LEVEL_MAP[objective.level] || LEVEL_MAP.company;
 
   return (
-    <div className="group rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:border-gray-300">
+    <div id={"okr-" + objective.id} className="group scroll-mt-4 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:border-gray-300">
       {/* Objective Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1.5 flex-1">

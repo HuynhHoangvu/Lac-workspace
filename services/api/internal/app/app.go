@@ -120,12 +120,11 @@ func New(ctx context.Context, d Deps) http.Handler {
 	bus.Subscribe(platformSvc.EventHandler())
 	go platformSvc.RunDispatcher(ctx)
 
+	actions := automationActions{chat: chatSvc, base: baseSvc, docs: docsSvc, members: wsSvc, mail: d.Mail}
 	automationSvc := automation.New(automation.Deps{
-		DB: d.DB,
-		Actions: automationActions{
-			chat: chatSvc, base: baseSvc, docs: docsSvc, members: wsSvc, mail: d.Mail,
-		},
-		Live: chatSvc.Hub().Changed,
+		DB:      d.DB,
+		Actions: actions,
+		Live:    chatSvc.Hub().Changed,
 	})
 	bus.Subscribe(automationSvc.EventHandler())
 	go automationSvc.RunSchedules(ctx)
@@ -148,10 +147,11 @@ func New(ctx context.Context, d Deps) http.Handler {
 		WebBaseURL: cfg.WebBaseURL,
 	})
 	go attendanceSvc.RunReminders(ctx, 5*time.Minute)
-	approvalSvc := approval.New(approval.Deps{DB: d.DB, Notifier: approvalNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed})
-	formsSvc := forms.New(forms.Deps{DB: d.DB, Notifier: formsNotifier{notificationsSvc}})
+	approvalSvc := approval.New(approval.Deps{DB: d.DB, Notifier: approvalNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed, Bus: bus})
+	formsSvc := forms.New(forms.Deps{DB: d.DB, Notifier: formsNotifier{notificationsSvc}, Tables: formsTables{actions}, Bus: bus})
 	minutesSvc := minutes.New(minutes.Deps{DB: d.DB})
-	okrSvc := okr.New(okr.Deps{DB: d.DB})
+	okrSvc := okr.New(okr.Deps{DB: d.DB, Notifier: okrNotifier{notificationsSvc}})
+	go okrSvc.RunReminders(ctx, time.Hour)
 	slidesSvc := slides.New(slides.Deps{DB: d.DB})
 	meegleSvc := meegle.New(meegle.Deps{DB: d.DB})
 	roomsSvc := rooms.New(rooms.Deps{DB: d.DB})
