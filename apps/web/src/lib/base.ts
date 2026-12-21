@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 
 export type Base = { id: string; name: string; icon: string | null };
@@ -105,14 +105,22 @@ export function useUpdateView(tableId: string) {
         method: "PATCH",
         body: JSON.stringify({ name: input.name, config: input.config }),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["views", tableId] }),
+    onSuccess: (_v, input) => {
+      void qc.invalidateQueries({ queryKey: ["views", tableId] });
+      void qc.invalidateQueries({ queryKey: ["records", input.viewId] });
+    },
   });
 }
 
+const RECORD_PAGE = 100;
+
+/** A view's records with its filters and sorts applied, fetched a page at a time. */
 export function useViewRecords(viewId: string) {
-  return useQuery<BaseRecord[]>({
+  return useInfiniteQuery({
     queryKey: ["records", viewId],
-    queryFn: () => api<BaseRecord[]>(`/views/${viewId}/records?limit=200`),
+    queryFn: ({ pageParam }) => api<BaseRecord[]>(`/views/${viewId}/records?limit=${RECORD_PAGE}&offset=${pageParam}`),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (last.length === RECORD_PAGE ? pages.length * RECORD_PAGE : undefined),
     enabled: !!viewId,
   });
 }

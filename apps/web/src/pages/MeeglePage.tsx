@@ -1,9 +1,17 @@
 import { confirmDialog } from "../components/confirm";
 import { toast } from "sonner";
-import { useState, useId } from "react";
+import { useEffect, useState, useId } from "react";
+import { useSearchParams } from "react-router-dom";
 import { MotionConfig, motion } from "framer-motion";
 import {
   Task,
+  useMyTasks,
+  useProjectMemberChange,
+  useProjectMembers,
+  useTask,
+  dueGroup,
+  todayISO,
+  type DueGroup,
   TaskPriority,
   TaskStatus,
   useCreateProject,
@@ -21,7 +29,11 @@ import {
 } from "../lib/meegle";
 import { uploadFile } from "../lib/files";
 import { IconMeegle, IconFolder, IconPaperclip, IconClock, IconPlus } from "../components/Icons";
-import { Modal, Tabs } from "../components/motion";
+import { EmptyState, Modal, Tabs } from "../components/motion";
+import { useActiveWorkspace } from "../lib/activeWorkspace";
+import { useMembers } from "../lib/workspaceAdmin";
+import { isAdminRole, useMyRole } from "../lib/admin";
+import { useAuth } from "../lib/auth";
 
 const STATUS_COLUMNS: { key: TaskStatus; label: string; dotColor: string }[] = [
   { key: "todo", label: "Cần làm", dotColor: "bg-slate-400" },
@@ -38,7 +50,13 @@ const PRIORITY_BADGES: Record<TaskPriority, { label: string; bg: string; text: s
 };
 
 export function MeeglePage() {
-  const { data: projects, isLoading: projectsLoading } = useProjects();
+  const { data: projects, isLoading: projectsLoading, isError: projectsError, refetch: refetchProjects } = useProjects();
+  const [view, setView] = useState<"board" | "mine">("board");
+  const [showMembers, setShowMembers] = useState(false);
+  // A notification opens /meegle?task=<id>: show that task in its project.
+  const [params, setParams] = useSearchParams();
+  const linkedTaskId = params.get("task") ?? undefined;
+  const { data: linkedTask } = useTask(linkedTaskId);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedSprintId, setSelectedSprintId] = useState<string | "all">("all");
   const [search, setSearch] = useState("");
@@ -55,10 +73,22 @@ export function MeeglePage() {
   const activeProjectId = currentProject?.id;
 
   const { data: sprints } = useSprints(activeProjectId);
-  const { data: tasks, isLoading: tasksLoading } = useTasks(activeProjectId, {
+  const { data: tasks, isLoading: tasksLoading, isError: tasksError, refetch: refetchTasks } = useTasks(activeProjectId, {
     sprint_id: selectedSprintId === "all" ? undefined : selectedSprintId,
     search: search.trim() || undefined,
+    parent_id: "none",
   });
+
+  useEffect(() => {
+    if (!linkedTask) return;
+    setSelectedProjectId(linkedTask.project_id);
+    setActiveTask(linkedTask);
+    setView("board");
+    setParams((p) => {
+      p.delete("task");
+      return p;
+    }, { replace: true });
+  }, [linkedTask, setParams]);
 
   const moveTask = useMoveTask();
   const deleteProject = useDeleteProject();
@@ -159,6 +189,25 @@ export function MeeglePage() {
 
       {/* Main Body */}
       <div className="mx-auto mt-6 max-w-7xl px-4 sm:mt-8 sm:px-6">
+        <Tabs
+          className="mb-4 w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+          items={[
+            { id: "board", label: "Bảng dự án" },
+            { id: "mine", label: "Việc của tôi" },
+          ]}
+          value={view}
+          onChange={setView}
+        />
+        {view === "mine" ? (
+          <MyTasksView onOpen={setActiveTask} />
+        ) : projectsError ? (
+          <EmptyState
+            title="Không tải được danh sách dự án"
+            description="Kiểm tra kết nối rồi thử lại."
+            action={{ label: "Thử lại", onClick: () => void refetchProjects() }}
+          />
+        ) : (
+        <>
         {/* Project Selector Bar */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-sm">
           <div className="no-scrollbar flex items-center gap-2.5 overflow-x-auto pb-1 md:pb-0">
@@ -191,13 +240,20 @@ export function MeeglePage() {
                 );
               })
             ) : (
-              <span className="text-xs text-slate-400 italic">Chưa có dự án nào. Bấm "Thêm dự án" để bắt đầu.</span>
+              <span className="text-xs text-slate-400 italic">Bạn chưa ở trong dự án nào. Bấm "Thêm dự án" hoặc nhờ chủ dự án thêm bạn.</span>
             )}
           </div>
 
           {currentProject && (
             <div className="flex items-center justify-between gap-3 shrink-0 md:justify-end">
               <span className="text-xs text-slate-500">Chủ nhiệm: <strong className="text-slate-800">{currentProject.owner_name}</strong></span>
+              <button
+                type="button"
+                onClick={() => setShowMembers(true)}
+                className="touch-target-row text-xs font-semibold text-slate-700 underline md:min-h-0"
+              >
+                Thành viên
+              </button>
               <button
                 type="button"
                 onClick={async () => {
@@ -297,7 +353,14 @@ export function MeeglePage() {
 
                 {/* Column Body */}
                 <div className="flex-1 space-y-2.5 md:mt-3 md:max-h-[70vh] md:overflow-y-auto md:pr-0.5">
-                  {tasksLoading ? (
+                  {tasksError ? (
+                    <div className="flex h-32 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">
+                      <span>Không tải được nhiệm vụ.</span>
+                      <button type="button" onClick={() => void refetchTasks()} className="touch-target-row font-semibold text-slate-900 underline md:min-h-0">
+                        Thử lại
+                      </button>
+                    </div>
+                  ) : tasksLoading ? (
                     <div className="space-y-2">
                       <div className="h-24 bg-white rounded-xl border border-slate-200 animate-pulse" />
                       <div className="h-24 bg-white rounded-xl border border-slate-200 animate-pulse" />
@@ -329,10 +392,25 @@ export function MeeglePage() {
                             {t.title}
                           </h4>
 
+                          {t.due_date && (
+                            <p className={`mt-1 text-[11px] font-medium ${t.status !== "done" && t.due_date < todayISO() ? "text-red-600" : "text-slate-500"}`}>
+                              Hạn {formatDue(t.due_date)}
+                            </p>
+                          )}
+
                           {t.description && (
                             <p className="mt-1 text-[11px] text-slate-500 line-clamp-2 leading-relaxed">
                               {t.description}
                             </p>
+                          )}
+
+                          {t.subtask_count > 0 && (
+                            <div className="mt-2 flex items-center gap-2 text-[10px] text-slate-500">
+                              <div className="h-1 flex-1 overflow-hidden rounded-full bg-slate-100">
+                                <div className="h-full bg-black" style={{ width: `${(t.subtask_done / t.subtask_count) * 100}%` }} />
+                              </div>
+                              <span>Việc con {t.subtask_done}/{t.subtask_count}</span>
+                            </div>
                           )}
 
                           {t.tags && t.tags.length > 0 && (
@@ -403,15 +481,23 @@ export function MeeglePage() {
             );
           })}
         </div>
+        </>
+        )}
       </div>
 
       {/* Task Detail Modal */}
       {activeTask && (
         <TaskDetailModal
+          key={activeTask.id}
           task={activeTask}
-          projectId={activeProjectId || ""}
+          projectId={activeTask.project_id}
           onClose={() => setActiveTask(null)}
+          onOpenTask={setActiveTask}
         />
+      )}
+
+      {showMembers && currentProject && (
+        <MembersModal projectId={currentProject.id} ownerId={currentProject.owner_id} onClose={() => setShowMembers(false)} />
       )}
 
       {/* Create Project Modal */}
@@ -446,11 +532,17 @@ function TaskDetailModal({
   task,
   projectId,
   onClose,
+  onOpenTask,
 }: {
   task: Task;
   projectId: string;
   onClose: () => void;
+  onOpenTask: (t: Task) => void;
 }) {
+  const [assigneeId, setAssigneeId] = useState(task.assignee_id ?? "");
+  const [dueDate, setDueDate] = useState(task.due_date ?? "");
+  const assigneeSelId = useId();
+  const dueId = useId();
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [status, setStatus] = useState<TaskStatus>(task.status);
@@ -485,6 +577,8 @@ function TaskDetailModal({
       estimate_hours: Number(estimateHours),
       logged_hours: Number(loggedHours),
       attachments,
+      assignee_id: assigneeId,
+      due_date: dueDate,
     }, { onSuccess: onClose });
   };
 
@@ -644,6 +738,25 @@ function TaskDetailModal({
             />
           </div>
         </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor={assigneeSelId} className="mb-1 block text-[11px] font-bold text-slate-500">Người làm</label>
+            <AssigneeSelect id={assigneeSelId} value={assigneeId} onChange={setAssigneeId} />
+          </div>
+          <div>
+            <label htmlFor={dueId} className="mb-1 block text-[11px] font-bold text-slate-500">Hạn hoàn thành</label>
+            <input
+              id={dueId}
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              className="input-mobile-safe w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 md:h-9"
+            />
+          </div>
+        </div>
+
+        {!task.parent_task_id && <SubtaskList parent={task} onOpenTask={onOpenTask} />}
 
         {/* Standard Attachments via lib/files.ts */}
         <div>
@@ -967,6 +1080,10 @@ function CreateTaskModal({
   const [priority, setPriority] = useState<TaskPriority>("medium");
   const [sprintId, setSprintId] = useState<string>("");
   const [estimateHours, setEstimateHours] = useState(4);
+  const [assigneeId, setAssigneeId] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const assigneeSelId = useId();
+  const dueId = useId();
 
   const titleId = useId();
   const descId = useId();
@@ -987,6 +1104,8 @@ function CreateTaskModal({
         description: description.trim(),
         priority,
         estimate_hours: Number(estimateHours),
+        assignee_id: assigneeId || undefined,
+        due_date: dueDate || undefined,
       },
       {
         onSuccess: () => onClose(),
@@ -1078,6 +1197,23 @@ function CreateTaskModal({
           </div>
         </div>
 
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor={assigneeSelId} className="mb-1 block text-[11px] font-bold text-slate-500">Người làm</label>
+            <AssigneeSelect id={assigneeSelId} value={assigneeId} onChange={setAssigneeId} />
+          </div>
+          <div>
+            <label htmlFor={dueId} className="mb-1 block text-[11px] font-bold text-slate-500">Hạn hoàn thành</label>
+            <input
+              id={dueId}
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              className="input-mobile-safe w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800 md:h-9"
+            />
+          </div>
+        </div>
+
         <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-end">
           <button
             type="button"
@@ -1095,6 +1231,295 @@ function CreateTaskModal({
           </button>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+const formatDue = (d: string) => d.split("-").reverse().join("/");
+
+function AssigneeSelect({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  const ws = useActiveWorkspace((s) => s.id) ?? "";
+  const { data: people } = useMembers(ws);
+  return (
+    <select
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="input-mobile-safe w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 md:h-9"
+    >
+      <option value="">Chưa giao</option>
+      {people
+        ?.filter((p) => p.status === "active" || p.user_id === value)
+        .map((p) => (
+          <option key={p.user_id} value={p.user_id}>
+            {p.display_name || p.email}
+          </option>
+        ))}
+    </select>
+  );
+}
+
+// ── Sub-tasks ────────────────────────────────────────────────────────────────
+
+function SubtaskList({ parent, onOpenTask }: { parent: Task; onOpenTask: (t: Task) => void }) {
+  const { data: subs, isLoading, isError, refetch } = useTasks(parent.project_id, { parent_id: parent.id });
+  const createTask = useCreateTask();
+  const moveTask = useMoveTask();
+  const [title, setTitle] = useState("");
+  const inputId = useId();
+  const total = subs?.length ?? 0;
+  const done = subs?.filter((s) => s.status === "done").length ?? 0;
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          Việc con ({done}/{total})
+        </span>
+      </div>
+      {total > 0 && (
+        <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+          <div className="h-full bg-black transition-all motion-reduce:transition-none" style={{ width: `${(done / total) * 100}%` }} />
+        </div>
+      )}
+      {isError ? (
+        <button type="button" onClick={() => void refetch()} className="touch-target-row text-xs text-slate-500 underline md:min-h-0">
+          Không tải được việc con. Thử lại
+        </button>
+      ) : isLoading ? (
+        <div className="h-10 animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none" />
+      ) : (
+        <ul className="space-y-1">
+          {subs?.map((s) => (
+            <li key={s.id} className="flex min-h-[44px] items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-1.5">
+              <input
+                type="checkbox"
+                aria-label={`Xong: ${s.title}`}
+                checked={s.status === "done"}
+                onChange={(e) => moveTask.mutate({ taskId: s.id, status: e.target.checked ? "done" : "todo", position: 0 })}
+                className="h-4 w-4 shrink-0 accent-black"
+              />
+              <button
+                type="button"
+                onClick={() => onOpenTask(s)}
+                className={`min-w-0 flex-1 truncate text-left text-xs ${s.status === "done" ? "text-slate-400 line-through" : "text-slate-800"}`}
+              >
+                {s.title}
+              </button>
+              {s.assignee_name && <span className="hidden shrink-0 text-[11px] text-slate-500 sm:inline">{s.assignee_name}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="mt-2 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!title.trim()) return;
+          createTask.mutate(
+            { projectId: parent.project_id, parent_task_id: parent.id, sprint_id: parent.sprint_id, title: title.trim() },
+            { onSuccess: () => setTitle("") },
+          );
+        }}
+      >
+        <label htmlFor={inputId} className="sr-only">Thêm việc con</label>
+        <input
+          id={inputId}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Thêm việc con..."
+          className="input-mobile-safe min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-black md:h-9"
+        />
+        <button
+          type="submit"
+          disabled={!title.trim() || createTask.isPending}
+          className="touch-target-row shrink-0 rounded-xl bg-black px-4 py-2 text-xs font-bold text-white disabled:opacity-50 md:min-h-0"
+        >
+          Thêm
+        </button>
+      </form>
+    </div>
+  );
+}
+
+// ── My tasks ─────────────────────────────────────────────────────────────────
+
+const DUE_GROUPS: { key: DueGroup; label: string }[] = [
+  { key: "overdue", label: "Quá hạn" },
+  { key: "today", label: "Hôm nay" },
+  { key: "upcoming", label: "Sắp tới" },
+];
+
+function MyTasksView({ onOpen }: { onOpen: (t: Task) => void }) {
+  const q = useMyTasks();
+  const [search, setSearch] = useState("");
+  const today = todayISO();
+  const all = q.data?.pages.flat() ?? [];
+  const needle = search.trim().toLowerCase();
+  const shown = needle ? all.filter((t) => `${t.title} ${t.project_name ?? ""}`.toLowerCase().includes(needle)) : all;
+
+  if (q.isLoading) {
+    return (
+      <div className="space-y-2">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="h-16 animate-pulse rounded-xl border border-slate-200 bg-white motion-reduce:animate-none" />
+        ))}
+      </div>
+    );
+  }
+  if (q.isError) {
+    return (
+      <EmptyState
+        title="Không tải được việc của bạn"
+        description="Kiểm tra kết nối rồi thử lại."
+        action={{ label: "Thử lại", onClick: () => void q.refetch() }}
+      />
+    );
+  }
+  if (all.length === 0) {
+    return <EmptyState title="Không có việc nào đang chờ bạn" description="Việc được giao cho bạn ở mọi dự án sẽ hiện ở đây." />;
+  }
+
+  return (
+    <div className="space-y-5">
+      <input
+        type="search"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Tìm theo tên việc hoặc dự án..."
+        aria-label="Tìm việc của tôi"
+        className="input-mobile-safe w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-black sm:w-72 md:h-9"
+      />
+      {shown.length === 0 && <p className="text-center text-xs text-slate-400">Không tìm thấy việc nào khớp.</p>}
+      {DUE_GROUPS.map((g) => {
+        const items = shown.filter((t) => dueGroup(t.due_date, today) === g.key);
+        if (items.length === 0) return null;
+        return (
+          <section key={g.key}>
+            <h2 className={`mb-2 text-xs font-bold uppercase tracking-wider ${g.key === "overdue" ? "text-red-600" : "text-slate-500"}`}>
+              {g.label} · {items.length}
+            </h2>
+            <ul className="space-y-2">
+              {items.map((t) => (
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpen(t)}
+                    className="lift flex w-full items-start gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm hover:border-slate-400"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-bold text-slate-900">{t.title}</div>
+                      <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                        {t.project_name}
+                        {t.parent_task_id ? " · việc con" : ""}
+                        {t.subtask_count > 0 ? ` · việc con ${t.subtask_done}/${t.subtask_count}` : ""}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <span className={`rounded border px-2 py-0.5 text-[10px] font-bold ${PRIORITY_BADGES[t.priority].bg}`}>
+                        {PRIORITY_BADGES[t.priority].label}
+                      </span>
+                      <div className={`mt-1 text-[11px] ${g.key === "overdue" ? "font-semibold text-red-600" : "text-slate-500"}`}>
+                        {t.due_date ? formatDue(t.due_date) : "Chưa có hạn"}
+                      </div>
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      {q.hasNextPage && (
+        <button
+          type="button"
+          onClick={() => void q.fetchNextPage()}
+          disabled={q.isFetchingNextPage}
+          className="touch-target-row w-full rounded-xl border border-dashed border-slate-300 py-2 text-xs font-semibold text-slate-600 hover:bg-white disabled:opacity-50"
+        >
+          {q.isFetchingNextPage ? "Đang tải..." : "Tải thêm"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ── Members ──────────────────────────────────────────────────────────────────
+
+function MembersModal({ projectId, ownerId, onClose }: { projectId: string; ownerId: string; onClose: () => void }) {
+  const ws = useActiveWorkspace((s) => s.id) ?? "";
+  const { me } = useAuth();
+  const role = useMyRole();
+  const canManage = me?.id === ownerId || isAdminRole(role);
+  const { data: members, isLoading, isError, refetch } = useProjectMembers(projectId);
+  const { data: people } = useMembers(ws);
+  const change = useProjectMemberChange(projectId);
+  const [pick, setPick] = useState("");
+  const pickId = useId();
+  const candidates = (people ?? []).filter((p) => p.status === "active" && !members?.some((m) => m.user_id === p.user_id));
+
+  return (
+    <Modal open onClose={onClose} size="md" title="Thành viên dự án" description="Chỉ thành viên thấy dự án và nhiệm vụ của nó. Người được giao việc tự vào dự án.">
+      {isError ? (
+        <EmptyState compact title="Không tải được thành viên" action={{ label: "Thử lại", onClick: () => void refetch() }} />
+      ) : isLoading ? (
+        <div className="h-24 animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none" />
+      ) : (
+        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+          {members?.map((m) => (
+            <li key={m.user_id} className="flex min-h-[44px] items-center justify-between gap-3 px-3 py-1.5 text-xs">
+              <span className="truncate text-slate-800">{m.display_name || m.user_id}</span>
+              {m.is_owner ? (
+                <span className="shrink-0 text-[11px] text-slate-500">Chủ dự án</span>
+              ) : (
+                canManage && (
+                  <button
+                    type="button"
+                    onClick={() => change.mutate({ userId: m.user_id, add: false })}
+                    disabled={change.isPending}
+                    className="touch-target-row shrink-0 px-2 text-[11px] font-semibold text-red-600 md:min-h-0"
+                  >
+                    Gỡ
+                  </button>
+                )
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canManage && (
+        <form
+          className="mt-4 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (pick) change.mutate({ userId: pick, add: true }, { onSuccess: () => setPick("") });
+          }}
+        >
+          <label htmlFor={pickId} className="sr-only">Chọn người để thêm</label>
+          <select
+            id={pickId}
+            value={pick}
+            onChange={(e) => setPick(e.target.value)}
+            className="input-mobile-safe min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 md:h-9"
+          >
+            <option value="">Chọn người...</option>
+            {candidates.map((p) => (
+              <option key={p.user_id} value={p.user_id}>
+                {p.display_name || p.email}
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            disabled={!pick || change.isPending}
+            className="touch-target-row shrink-0 rounded-xl bg-black px-4 py-2 text-xs font-bold text-white disabled:opacity-50 md:min-h-0"
+          >
+            Thêm
+          </button>
+        </form>
+      )}
     </Modal>
   );
 }

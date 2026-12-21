@@ -40,7 +40,10 @@ WHERE f.tenant_id = $1 AND f.id = ANY($2) AND (
              SELECT 1 FROM attendance_records r WHERE r.tenant_id = $1 AND r.photo_file_id = f.id))
   OR ($4 <> 'GUEST' AND (
              EXISTS (SELECT 1 FROM slides s WHERE s.tenant_id = $1 AND s.attachments @> jsonb_build_array(f.id))
-          OR EXISTS (SELECT 1 FROM meegle_tasks t WHERE t.tenant_id = $1 AND t.attachments @> jsonb_build_array(f.id))))
+          OR EXISTS (SELECT 1 FROM meegle_tasks t JOIN meegle_projects p ON p.id = t.project_id
+                     WHERE t.tenant_id = $1 AND t.attachments @> jsonb_build_array(f.id)
+                       AND ($4 IN ('OWNER','ADMIN') OR p.owner_id = $3
+                            OR EXISTS (SELECT 1 FROM meegle_project_members m WHERE m.project_id = p.id AND m.user_id = $3)))))
 )`
 
 // Check returns apperr.NotFound (not Forbidden, so ids cannot be probed) unless the caller may open
