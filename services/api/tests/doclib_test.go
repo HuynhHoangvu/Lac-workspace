@@ -202,9 +202,9 @@ func TestIntegrationDocTreeMoveTrashVersions(t *testing.T) {
 	if oldest["saved_by_name"] != "Bob" {
 		t.Errorf("a version must say who saved it: %#v", oldest)
 	}
-	resp, _ := carol.do("GET", "/documents/"+v+"/versions/"+oldest["id"].(string), nil)
-	if resp.StatusCode != 200 {
-		t.Fatalf("read a version: %d", resp.StatusCode)
+	st := dataMap(want(t, carol, 200, "GET", "/documents/"+v+"/versions/"+oldest["id"].(string), nil))
+	if raw, _ := base64.StdEncoding.DecodeString(st["ydoc_state_b64"].(string)); string(raw) != "ban-mot" {
+		t.Errorf("the oldest version holds %q, want ban-mot", raw)
 	}
 	want(t, carol, 404, "GET", "/documents/"+v+"/versions/nope", nil)
 }

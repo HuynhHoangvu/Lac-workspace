@@ -17,7 +17,9 @@ import { getCollabToken, saveText } from "../lib/docs";
 import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useAuth } from "../lib/auth";
 import { useWorkspaces } from "../lib/workspaces";
-import { IconFileText, IconPrinter } from "./Icons";
+import { IconClock, IconFileText, IconPrinter } from "./Icons";
+import { VersionHistory } from "./VersionHistory";
+import { restoreInto } from "../lib/docVersions";
 
 // Empty VITE_REALTIME_URL = same-origin /collab proxy (single container).
 const REALTIME_URL =
@@ -161,7 +163,17 @@ function useSlashMenu(editor: Editor | null) {
   return [state, setState] as const;
 }
 
-export function DocEditor({ docId, docTitle = "Tài liệu" }: { docId: string; docTitle?: string }) {
+export function DocEditor({
+  docId,
+  docTitle = "Tài liệu",
+  canEdit = true,
+}: {
+  docId: string;
+  docTitle?: string;
+  /** Edit level or above: may type, see history and restore. */
+  canEdit?: boolean;
+}) {
+  const [historyOpen, setHistoryOpen] = useState(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const ydoc = useMemo(() => new Y.Doc(), []);
   const [status, setStatus] = useState<"connecting" | "connected" | "error" | "denied">("connecting");
@@ -255,8 +267,8 @@ export function DocEditor({ docId, docTitle = "Tài liệu" }: { docId: string; 
   );
 
   useEffect(() => {
-    editor?.setEditable(status !== "denied");
-  }, [editor, status]);
+    editor?.setEditable(canEdit && status !== "denied");
+  }, [editor, status, canEdit]);
 
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
@@ -461,6 +473,18 @@ export function DocEditor({ docId, docTitle = "Tài liệu" }: { docId: string; 
             <span>Xuất Word (.docx)</span>
           </button>
 
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="touch-target-row flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors motion-reduce:transition-none hover:bg-slate-50 md:min-h-0"
+              title="Xem và khôi phục các bản đã lưu"
+            >
+              <IconClock className="w-3.5 h-3.5 shrink-0" />
+              <span>Lịch sử</span>
+            </button>
+          )}
+
           {/* Print / Save PDF */}
           <button
             type="button"
@@ -516,6 +540,15 @@ export function DocEditor({ docId, docTitle = "Tài liệu" }: { docId: string; 
           )}
         </div>
       </div>
+
+      {historyOpen && (
+        <VersionHistory
+          docId={docId}
+          canRestore={status === "connected"}
+          onRestore={(state) => restoreInto(ydoc, state)}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
 
       {/* Slash command popover */}
       {slash.open && filtered.length > 0 && (

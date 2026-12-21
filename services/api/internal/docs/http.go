@@ -165,8 +165,7 @@ func (h *handler) versionState(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	_, _ = w.Write(b)
+	httpx.OK(w, map[string]string{"ydoc_state_b64": base64.StdEncoding.EncodeToString(b)})
 }
 
 func (h *handler) updateDoc(w http.ResponseWriter, r *http.Request) {
