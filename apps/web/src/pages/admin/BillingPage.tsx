@@ -27,63 +27,19 @@ import {
 type LicenseItem = {
   id: string;
   name: string;
-  category: "core" | "vertical" | "addon";
-  status: "included" | "trial" | "upgrade_required";
-  trialDaysLeft?: number;
-  adminToggleControl: "full" | "locked";
   desc: string;
 };
 
-const initialLicenses: LicenseItem[] = [
+const licenses: LicenseItem[] = [
   {
     id: "core_suite",
     name: "Bộ Ứng Dụng Làm Việc Cốt Lõi (Chat, Docs, Meetings, Calendar, Base, OKR)",
-    category: "core",
-    status: "included",
-    adminToggleControl: "full",
-    desc: "14 phân hệ văn phòng cơ bản không giới hạn số lượng tài liệu và dự án.",
+    desc: "15 phân hệ văn phòng cơ bản không giới hạn số lượng tài liệu và dự án.",
   },
   {
     id: "records",
     name: "Lưu Trữ & Hồ Sơ Văn Phòng Số Hóa (Archives)",
-    category: "vertical",
-    status: "included",
-    adminToggleControl: "full",
     desc: "Tủ hồ sơ pháp lý, hợp đồng, thuế với bảo mật RBAC và định vị hộp cứng.",
-  },
-  {
-    id: "retail",
-    name: "Bán Lẻ & Chuỗi Cửa Hàng (Retail POS)",
-    category: "vertical",
-    status: "trial",
-    trialDaysLeft: 14,
-    adminToggleControl: "full",
-    desc: "Quản lý tồn kho chuỗi điểm bán lẻ, doanh thu ca và danh mục SKU.",
-  },
-  {
-    id: "manufacturing",
-    name: "Sản Xuất & Phân Xưởng Nhà Máy",
-    category: "vertical",
-    status: "trial",
-    trialDaysLeft: 14,
-    adminToggleControl: "full",
-    desc: "Lập lịch ca chuyền, định mức nguyên phụ liệu và bảo trì thiết bị.",
-  },
-  {
-    id: "real_estate",
-    name: "Bất Động Sản & Bảng Hàng Dự Án",
-    category: "vertical",
-    status: "upgrade_required",
-    adminToggleControl: "locked",
-    desc: "Quản lý giỏ hàng căn hộ, tiến độ thanh toán đợt và hoa hồng môi giới.",
-  },
-  {
-    id: "healthcare",
-    name: "Y Tế & Phòng Khám Điện Tử",
-    category: "vertical",
-    status: "upgrade_required",
-    adminToggleControl: "locked",
-    desc: "Bệnh án điện tử EMR, kê đơn thuốc GPP và lịch hẹn khám bác sĩ.",
   },
 ];
 
@@ -153,7 +109,6 @@ export function BillingPage() {
   const createOrder = useCreateBillingOrder();
   const cancelOrder = useCancelBillingOrder();
 
-  const [licenses, setLicenses] = useState<LicenseItem[]>(initialLicenses);
   const [showAddSeatsModal, setShowAddSeatsModal] = useState(false);
   const [showDeliveryGuideModal, setShowDeliveryGuideModal] = useState(false);
   const [seatsInput, setSeatsInput] = useState("10");
@@ -180,18 +135,6 @@ export function BillingPage() {
     setShowAddSeatsModal(false);
     setCreatedOrder(null);
     setOrderFormError(null);
-  };
-
-  const activateTrial = (id: string, name: string) => {
-    setLicenses((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, status: "included", adminToggleControl: "full" } : item
-      )
-    );
-    toast.success(
-      "Đã kích hoạt dùng thử 14 ngày",
-      `Phân hệ ${name} đã sẵn sàng. Bạn có thể vào Cài đặt sản phẩm để bật hoặc tắt.`
-    );
   };
 
   const handleCreateOrder = () => {
@@ -466,7 +409,7 @@ export function BillingPage() {
             <p className="text-xs text-slate-500">Các tính năng được cấp phép theo gói cước hiện tại của doanh nghiệp.</p>
           </div>
           <span className="text-xs text-slate-400 font-medium">
-            {licenses.filter((l) => l.status === "included").length} / {licenses.length} phân hệ kích hoạt
+            {licenses.length} phân hệ kích hoạt
           </span>
         </div>
 
@@ -479,66 +422,25 @@ export function BillingPage() {
               <div className="space-y-1.5 flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-bold text-slate-900">{lic.name}</span>
-                  {lic.status === "included" && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-medium text-white">
-                      <IconCheck className="w-3 h-3 text-white" />
-                      Đã bao gồm trong gói
-                    </span>
-                  )}
-                  {lic.status === "trial" && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-300 px-2.5 py-0.5 text-[10px] font-medium text-slate-800">
-                      Dùng thử 14 ngày (Chưa bật)
-                    </span>
-                  )}
-                  {lic.status === "upgrade_required" && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[10px] font-medium text-slate-600">
-                      Cần nâng cấp gói
-                    </span>
-                  )}
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-0.5 text-[10px] font-medium text-white">
+                    <IconCheck className="w-3 h-3 text-white" />
+                    Đã bao gồm trong gói
+                  </span>
                 </div>
                 <p className="text-xs text-slate-500">{lic.desc}</p>
                 <div className="text-[11px] text-slate-400">
                   Quyền tự bật/tắt của Quản trị viên:{" "}
-                  {lic.adminToggleControl === "full" ? (
-                    <span className="text-slate-800 font-medium">Toàn quyền bật/tắt tại Cài đặt sản phẩm</span>
-                  ) : (
-                    <span className="text-slate-400 italic">Khóa (Yêu cầu kích hoạt giấy phép)</span>
-                  )}
+                  <span className="text-slate-800 font-medium">Toàn quyền bật/tắt tại Cài đặt sản phẩm</span>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0 w-full md:w-auto">
-                {lic.status === "included" && (
-                  <a
-                    href="/admin/products"
-                    className="touch-target-row inline-flex w-full sm:w-auto items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors motion-reduce:transition-none md:min-h-0"
-                  >
-                    Cấu hình bật/tắt<IconArrowRight className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />
-                  </a>
-                )}
-                {lic.status === "trial" && (
-                  <button
-                    type="button"
-                    onClick={() => activateTrial(lic.id, lic.name)}
-                    className="touch-target-row w-full sm:w-auto rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-black transition-colors motion-reduce:transition-none md:min-h-0"
-                  >
-                    Kích hoạt dùng thử 14 ngày
-                  </button>
-                )}
-                {lic.status === "upgrade_required" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      toast.info(
-                        "Đã gửi yêu cầu tư vấn nâng cấp",
-                        `Bộ phận kinh doanh LẠC sẽ liên hệ tư vấn phân hệ ${lic.name}.`
-                      )
-                    }
-                    className="touch-target-row w-full sm:w-auto rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 transition-colors motion-reduce:transition-none md:min-h-0"
-                  >
-                    Liên hệ nâng cấp gói
-                  </button>
-                )}
+                <a
+                  href="/admin/products"
+                  className="touch-target-row inline-flex w-full sm:w-auto items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors motion-reduce:transition-none md:min-h-0"
+                >
+                  Cấu hình bật/tắt<IconArrowRight className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />
+                </a>
               </div>
             </div>
           ))}
@@ -847,7 +749,7 @@ export function BillingPage() {
             </p>
             <ul className="list-disc pl-5 space-y-1 text-slate-600">
               <li>
-                <strong>Quyền hạn gói (Do LẠC kiểm soát)</strong>: Doanh nghiệp chỉ được phép bật những phân hệ đã đăng ký. Với phân hệ chưa đăng ký, hệ thống hiển thị nút <em>&ldquo;Kích hoạt dùng thử 14 ngày&rdquo;</em> hoặc <em>&ldquo;Liên hệ nâng cấp gói&rdquo;</em>.
+                <strong>Quyền hạn gói (Do LẠC kiểm soát)</strong>: Doanh nghiệp chỉ được phép bật những phân hệ đã đăng ký.
               </li>
               <li>
                 <strong>Tự do bật/tắt nội bộ (Do Quản trị viên kiểm soát)</strong>: Trong phạm vi gói đã mua, Quản trị viên có toàn quyền tự bật/tắt tại trang{" "}

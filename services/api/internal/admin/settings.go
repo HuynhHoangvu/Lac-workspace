@@ -27,7 +27,7 @@ type Company struct {
 var ProductKeys = []string{
 	"chat", "docs", "base", "meetings", "calendar", "attendance", "approval", "forms",
 	"minutes", "okr", "slides", "meegle", "rooms", "copilot", "automations",
-	"records", "retail", "manufacturing", "real_estate", "education", "hospitality", "healthcare",
+	"records",
 }
 
 // Products maps a product key to whether it is enabled. Missing keys default

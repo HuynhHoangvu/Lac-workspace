@@ -49,13 +49,7 @@ export type ProductKey =
   | "rooms"
   | "copilot"
   | "automations"
-  | "records"
-  | "retail"
-  | "manufacturing"
-  | "real_estate"
-  | "education"
-  | "hospitality"
-  | "healthcare";
+  | "records";
 
 export type Company = {
   legal_name: string;
