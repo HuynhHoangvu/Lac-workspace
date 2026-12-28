@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 
 export type Space = { id: string; name: string; icon: string | null };
 
@@ -87,10 +87,16 @@ export function saveText(id: string, text: string) {
   return api(`/documents/${id}/content`, { method: "PUT", body: JSON.stringify({ text }) });
 }
 
-export async function getCollabToken(id: string) {
-  return api<{ token: string; sidecar_url: string }>(`/documents/${id}/collab-token`, {
-    method: "POST",
-  });
+/** Waits out a short outage (about 15 seconds), so the editor does not stay closed until a reload. */
+export async function getCollabToken(id: string, tries = 5): Promise<{ token: string; sidecar_url: string }> {
+  try {
+    return await api(`/documents/${id}/collab-token`, { method: "POST" });
+  } catch (e) {
+    const refused = e instanceof ApiError && e.status >= 400 && e.status < 500;
+    if (refused || tries <= 1) throw e;
+    await new Promise((done) => setTimeout(done, 1000 * 2 ** (5 - tries)));
+    return getCollabToken(id, tries - 1);
+  }
 }
 
 export function useSearch(query: string) {
