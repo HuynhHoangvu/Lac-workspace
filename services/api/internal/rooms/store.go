@@ -9,7 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/lark-platform/api/shared/apperr"
 )
+
+var errRoomTaken = apperr.Conflict.WithMessage("Phòng đã được đặt trong khoảng thời gian này")
 
 type Store struct {
 	db *pgxpool.Pool
@@ -234,7 +238,7 @@ func (s *Store) BookRoom(ctx context.Context, tenantID, roomID, userID, userName
 		return nil, fmt.Errorf("check conflict: %w", err)
 	}
 	if conflictCount > 0 {
-		return nil, fmt.Errorf("phòng đã được đặt trong khoảng thời gian này")
+		return nil, errRoomTaken
 	}
 
 	query := `
@@ -258,7 +262,7 @@ func (s *Store) BookRoom(ctx context.Context, tenantID, roomID, userID, userName
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23P01" { // exclusion violation: lost a race for the slot
-			return nil, fmt.Errorf("phòng đã được đặt trong khoảng thời gian này")
+			return nil, errRoomTaken
 		}
 		return nil, fmt.Errorf("insert booking: %w", err)
 	}

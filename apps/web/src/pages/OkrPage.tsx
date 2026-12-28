@@ -1,3 +1,4 @@
+import { useCanManage } from "../lib/canManage";
 import { confirmDialog } from "../components/confirm";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -90,6 +91,7 @@ export function OkrPage() {
   const [showHistoryForKR, setShowHistoryForKR] = useState<KeyResult | null>(null);
   const [showCreateCycle, setShowCreateCycle] = useState(false);
 
+  const can = useCanManage();
   const deleteObj = useDeleteObjective();
   const deleteKR = useDeleteKeyResult();
 
@@ -140,15 +142,17 @@ export function OkrPage() {
                 </select>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowCreateCycle(true)}
-                className="touch-target-row flex-1 rounded-xl border border-white/20 bg-white/5 px-3 py-2 text-xs font-medium text-white/90 transition-colors motion-reduce:transition-none hover:bg-white/10 sm:flex-initial md:min-h-0"
-                title="Tạo chu kỳ mới"
-              >
-                <IconPlus className="mr-1 inline-block h-3.5 w-3.5 align-[-2px]" />
-                Chu kỳ
-              </button>
+              {can() && (
+                <button
+                  type="button"
+                  onClick={() => setShowCreateCycle(true)}
+                  className="touch-target-row flex-1 rounded-xl border border-white/20 bg-white/5 px-3 py-2 text-xs font-medium text-white/90 transition-colors motion-reduce:transition-none hover:bg-white/10 sm:flex-initial md:min-h-0"
+                  title="Tạo chu kỳ mới"
+                >
+                  <IconPlus className="mr-1 inline-block h-3.5 w-3.5 align-[-2px]" />
+                  Chu kỳ
+                </button>
+              )}
 
               <button
                 type="button"
@@ -420,6 +424,7 @@ function ObjectiveCard({
   onDeleteKR: (krId: string) => void;
 }) {
   const [expanded, setExpanded] = useState(true);
+  const can = useCanManage();
   const statusInfo = STATUS_MAP[objective.status] || STATUS_MAP.on_track;
   const levelInfo = LEVEL_MAP[objective.level] || LEVEL_MAP.company;
 
@@ -486,14 +491,16 @@ function ObjectiveCard({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onAddKR}
-              className="touch-target-row rounded-lg border border-gray-200 px-3 py-1 text-xs font-medium text-gray-700 transition-colors motion-reduce:transition-none hover:bg-gray-50 md:min-h-0 md:px-2.5"
-            >
-              <IconPlus className="mr-1 inline-block h-3.5 w-3.5 align-[-2px]" />
-              Thêm KR
-            </button>
+            {can(objective.owner_id) && (
+              <button
+                type="button"
+                onClick={onAddKR}
+                className="touch-target-row rounded-lg border border-gray-200 px-3 py-1 text-xs font-medium text-gray-700 transition-colors motion-reduce:transition-none hover:bg-gray-50 md:min-h-0 md:px-2.5"
+              >
+                <IconPlus className="mr-1 inline-block h-3.5 w-3.5 align-[-2px]" />
+                Thêm KR
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setExpanded(!expanded)}
@@ -502,16 +509,18 @@ function ObjectiveCard({
             >
               {expanded ? "▲" : "▼"}
             </button>
-            <button
-              type="button"
-              onClick={onDelete}
-              className="touch-target flex items-center justify-center rounded-lg p-1 text-gray-400 transition-colors motion-reduce:transition-none hover:text-rose-600 md:min-h-0 md:min-w-0"
-              title="Xoá mục tiêu"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-              </svg>
-            </button>
+            {can(objective.owner_id) && (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="touch-target flex items-center justify-center rounded-lg p-1 text-gray-400 transition-colors motion-reduce:transition-none hover:text-rose-600 md:min-h-0 md:min-w-0"
+                title="Xoá mục tiêu"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                </svg>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -566,13 +575,15 @@ function ObjectiveCard({
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onCheckin(kr)}
-                      className="touch-target-row rounded-lg bg-black px-3 py-1 text-xs font-semibold text-white shadow-sm transition-colors motion-reduce:transition-none hover:bg-gray-800 md:min-h-0 md:px-2.5"
-                    >
-                      Cập nhật
-                    </button>
+                    {can(kr.owner_id, objective.owner_id) && (
+                      <button
+                        type="button"
+                        onClick={() => onCheckin(kr)}
+                        className="touch-target-row rounded-lg bg-black px-3 py-1 text-xs font-semibold text-white shadow-sm transition-colors motion-reduce:transition-none hover:bg-gray-800 md:min-h-0 md:px-2.5"
+                      >
+                        Cập nhật
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onHistory(kr)}
@@ -581,16 +592,18 @@ function ObjectiveCard({
                     >
                       Lịch sử
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteKR(kr.id)}
-                      className="touch-target flex items-center justify-center p-1 text-gray-400 transition-colors motion-reduce:transition-none hover:text-rose-600 md:min-h-0 md:min-w-0"
-                      title="Xoá KR"
-                    >
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M18 6 6 18M6 6l12 12" />
-                      </svg>
-                    </button>
+                    {can(kr.owner_id, objective.owner_id) && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteKR(kr.id)}
+                        className="touch-target flex items-center justify-center p-1 text-gray-400 transition-colors motion-reduce:transition-none hover:text-rose-600 md:min-h-0 md:min-w-0"
+                        title="Xoá KR"
+                      >
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -615,6 +628,7 @@ function TreeNodeItem({
   onHistory: (kr: KeyResult) => void;
   level?: number;
 }) {
+  const can = useCanManage();
   const statusInfo = STATUS_MAP[node.status] || STATUS_MAP.on_track;
   const levelInfo = LEVEL_MAP[node.level] || LEVEL_MAP.company;
 
@@ -655,13 +669,15 @@ function TreeNodeItem({
                   <span className="font-medium text-gray-900">
                     {kr.current_value} / {kr.target_value} {kr.unit} ({kr.progress}%)
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => onCheckin(kr)}
-                    className="touch-target-row text-[11px] font-semibold text-slate-900 underline md:min-h-0"
-                  >
-                    Check-in
-                  </button>
+                  {can(kr.owner_id, node.owner_id) && (
+                    <button
+                      type="button"
+                      onClick={() => onCheckin(kr)}
+                      className="touch-target-row text-[11px] font-semibold text-slate-900 underline md:min-h-0"
+                    >
+                      Check-in
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

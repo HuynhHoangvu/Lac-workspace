@@ -15,12 +15,14 @@ An internal workspace for a Vietnamese company, built so that each person opens 
 - **Leave from request to timesheet.** An approved leave request lands in the monthly sheet, in the team's away calendar (names and dates only, never the reason) and in HR's report by department. Approved leave can be cancelled or moved, and every view follows.
 - **Attendance.** GPS zones, shifts and holidays, automatic clock-in when the app opens near the office, a rotating signed QR code for the office wall, review of out-of-zone check-ins by heads and HR.
 - **Real-time layer.** One WebSocket per user (over Redis, so it works across API replicas) carries chat and "something changed" topics for approvals, attendance, calendar, projects and automations. Web Push for people who closed the tab.
+- **Meetings inside the calendar.** A meeting is a calendar event with a video room: only invitees get a room token, there is a waiting screen, and the host can mute, remove or end for everyone. Booking a meeting room moves with the event and refuses overlaps.
+- **One place for documents.** Folders, documents and uploaded files in one tree with four sharing levels inherited from folders, trash with restore, version history and whole-folder drag and drop.
 - **Collaboration.** Chat with threads and reactions, documents edited by several people at once (Yjs), projects with sub-tasks and a personal "my tasks" view, Base (no-code tables as grid, Kanban or form), OKRs, forms linked to Base, automations with dry run and templates.
 - **Security.** Row-level security on every table (a test fails if a new table lacks it), scoped API keys, signed webhooks that cannot reach internal addresses, two-factor sign-in, audit log.
 
 ## Status
 
-Checked end to end on 2026-12-21 against the deployed demo with real browsers and five accounts: every screen opens without page or API errors, and the leave flow (employee sends, head approves, sheet and away list update, a colleague sees only "away") passes. The Go integration tests run on real Postgres and Redis in CI.
+Checked on 2026-12-28 with real browsers against the production container image running locally with storage and LiveKit: 73 acceptance checks across all modules pass with nine accounts, and every screen opens on desktop and at 390 px without page or API errors. The checks cover the refusals too (a colleague cannot see the reason for leave, an outsider cannot open a private folder, an employee cannot reach the admin APIs). The Go integration tests run on real Postgres and Redis in CI.
 
 Not checked: the interface on a physical phone (only a 390 px emulator), camera QR scan, Web Push delivery to a real device, and the Flutter app in `apps/mobile` (early stage, use the web app on phones).
 
@@ -30,8 +32,8 @@ This is a portfolio project, not a hosted product.
 
 - **Video meetings need a LiveKit account** and the AI assistant needs an Anthropic key. Without them those two modules answer "not configured".
 - **Email is written to the log** unless you configure SMTP, so verification and invitation links appear in the API log.
-- **Meetings inside the calendar and a single entry point for documents** are built on separate branches and not merged yet.
-- **Web test coverage is low** (8 unit tests). The API is better covered.
+- **Approval deadlines count calendar hours**, not working hours, so a request sent on Friday evening can be overdue on Monday.
+- **Web test coverage is low** (10 unit tests). The API is better covered.
 
 ## Quick start
 

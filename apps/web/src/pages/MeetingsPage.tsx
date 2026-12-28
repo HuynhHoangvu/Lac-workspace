@@ -287,7 +287,7 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-4 safe-bottom-nav">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="min-w-0 truncate text-lg font-semibold">{meeting.title}</h2>
+        <h2 className="min-w-0 truncate text-lg font-semibold">{info.data?.title ?? meeting.title}</h2>
         <div className="flex shrink-0 gap-2">
           {isHost && (
             <button

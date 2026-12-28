@@ -121,7 +121,7 @@ func (s *Service) BookRoom(ctx context.Context, roomID string, in BookRoomInput)
 
 	b, err := s.store.BookRoom(ctx, tid, roomID, uid, userName, in)
 	if err != nil {
-		return nil, apperr.BadRequest.WithMessage(err.Error())
+		return nil, wrap(err)
 	}
 	return b, nil
 }

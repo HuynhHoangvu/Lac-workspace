@@ -1937,6 +1937,196 @@ paths:
                 properties:
                   data: { $ref: "#/components/schemas/ApprovalRequest" }
 
+  /approval/requests/{id}/change:
+    post:
+      tags: [approval]
+      description: Ask to move an approved leave to other days. The old leave stays valid until the new request is approved.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [start_date, end_date], properties: { start_date: { type: string, format: date }, end_date: { type: string, format: date } } }
+      responses:
+        "201": { description: Done }
+
+  /approval/report:
+    get:
+      tags: [approval]
+      description: Processing time, open and overdue requests per template.
+      parameters:
+        - { name: from, in: query, required: false, schema: { type: string } }
+        - { name: to, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: Done }
+
+  /attendance/report/departments:
+    get:
+      tags: [attendance]
+      description: Monthly attendance by department, for heads (their own), HR and admins.
+      parameters:
+        - { name: month, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: Done }
+
+  /home:
+    get:
+      tags: [home]
+      description: The home page of the caller, built from what their role may see.
+      responses:
+        "200": { description: Done }
+
+  /doc-tree:
+    get:
+      tags: [documents]
+      description: Folders, documents and files in one folder, with the caller access level.
+      parameters:
+        - { name: folder_id, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: Done }
+
+  /doc-tree/recent:
+    get:
+      tags: [documents]
+      description: Items opened or changed lately.
+      responses:
+        "200": { description: Done }
+
+  /doc-tree/folders:
+    get:
+      tags: [documents]
+      description: Folders the caller may move things into.
+      responses:
+        "200": { description: Done }
+
+  /doc-tree/trash:
+    get:
+      tags: [documents]
+      description: Items in the trash and how long they are kept.
+      responses:
+        "200": { description: Done }
+
+  /doc-tree/{kind}/{id}/move:
+    post:
+      tags: [documents]
+      description: Move an item to another folder (empty folder_id is the top level). kind is folder, document or file.
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { folder_id: { type: string } } }
+      responses:
+        "200": { description: Done }
+
+  /doc-tree/{kind}/{id}/trash:
+    post:
+      tags: [documents]
+      description: Put an item in the trash.
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Done }
+
+  /doc-tree/{kind}/{id}/restore:
+    post:
+      tags: [documents]
+      description: Take an item out of the trash.
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Done }
+
+  /doc-tree/{kind}/{id}:
+    delete:
+      tags: [documents]
+      description: Delete an item in the trash for good.
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Done }
+
+  /doc-tree/{kind}/{id}/access:
+    get:
+      tags: [documents]
+      description: Who may open the item.
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Done }
+    put:
+      tags: [documents]
+      description: Share with a person or department; an empty level removes the share.
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [subject_type, subject_id], properties: { subject_type: { type: string, enum: [user, department] }, subject_id: { type: string }, level: { type: string, enum: [view, comment, edit, manage] } } }
+      responses:
+        "200": { description: Done }
+
+  /doc-tree/{kind}/{id}/visibility:
+    put:
+      tags: [documents]
+      description: Open to the workspace, or restricted to the people it is shared with.
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [visibility], properties: { visibility: { type: string, enum: [workspace, private] } } }
+      responses:
+        "200": { description: Done }
+
+  /meetings/{meetingID}/mute:
+    post:
+      tags: [meetings]
+      description: Host only, mute a participant.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { identity: { type: string } } }
+      responses:
+        "200": { description: Done }
+
+  /meetings/{meetingID}/remove:
+    post:
+      tags: [meetings]
+      description: Host only, remove a participant.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { identity: { type: string } } }
+      responses:
+        "200": { description: Done }
+
+  /meetings/{meetingID}/end:
+    post:
+      tags: [meetings]
+      description: Host only, end the meeting for everyone.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Done }
+
   /forms:
     get:
       tags: [forms]

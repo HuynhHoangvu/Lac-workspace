@@ -40,7 +40,7 @@ type ProductItem = {
 const allProducts: ProductItem[] = [
   // ── CORE WORKPLACE MODULES ──────────────────────────────────────────────────
   { key: "chat", name: "Tin nhắn", desc: "Nhắn tin nhóm, luồng thảo luận, gửi tệp và phản ứng biểu cảm", icon: IconMessage, category: "core", categoryLabel: "Giao tiếp" },
-  { key: "meetings", name: "Cuộc họp Video", desc: "Họp trực tuyến HD, chia sẻ màn hình, mã hóa đầu cuối LiveKit", icon: IconMeetings, category: "core", categoryLabel: "Hội họp" },
+  { key: "meetings", name: "Cuộc họp Video", desc: "Họp trực tuyến, chia sẻ màn hình, phòng chờ, người chủ trì quản lý phòng", icon: IconMeetings, category: "core", categoryLabel: "Hội họp" },
   { key: "rooms", name: "Đặt phòng họp", desc: "Quản lý phòng họp thông minh, trang thiết bị và lịch phòng trụ sở", icon: IconRooms, category: "core", categoryLabel: "Hội họp" },
   { key: "calendar", name: "Lịch biểu", desc: "Lịch làm việc cá nhân & đội ngũ, mời họp, đồng bộ sự kiện", icon: IconCalendar, category: "core", categoryLabel: "Lịch biểu" },
   { key: "docs", name: "Tài liệu & Wiki", desc: "Soạn thảo đồng thời thời gian thực, chế độ trang A4, xuất docx", icon: IconDocs, category: "core", categoryLabel: "Văn phòng" },
@@ -64,6 +64,9 @@ const allProducts: ProductItem[] = [
   { key: "hospitality", name: "F&B & Nhà hàng - Khách sạn", desc: "Quản lý sơ đồ bàn/phòng, thực đơn điện tử, xuất nhập nguyên vật liệu bếp và ca phục vụ", icon: IconUtensils, category: "industry", categoryLabel: "Dịch vụ F&B" },
   { key: "healthcare", name: "Y tế & Phòng khám", desc: "Hồ sơ bệnh án điện tử, đặt lịch hẹn khám bác sĩ, quản lý nhà thuốc GPP và ca trực", icon: IconHeartPulse, category: "industry", categoryLabel: "Y tế - Dược phẩm" },
 ];
+
+const PRODUCTS_CORE = allProducts.filter((p) => p.category === "core").length;
+const PRODUCTS_INDUSTRY = allProducts.length - PRODUCTS_CORE;
 
 export function ProductsPage() {
   const { data, isLoading, error } = useAdminSettings();
@@ -109,7 +112,7 @@ export function ProductsPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
           <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">Tổng phân hệ sẵn sàng</span>
           <p className="mt-1 text-2xl font-semibold text-slate-900">{stats.total}</p>
-          <span className="text-[10px] text-slate-400">17 cốt lõi + 7 ngành nghề</span>
+          <span className="text-[10px] text-slate-400">{PRODUCTS_CORE} cốt lõi + {PRODUCTS_INDUSTRY} ngành nghề</span>
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
@@ -141,8 +144,8 @@ export function ProductsPage() {
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
           {[
             { id: "all", label: "Tất cả" },
-            { id: "core", label: "Ứng dụng cốt lõi (17)" },
-            { id: "industry", label: "Giải pháp ngành nghề (7)" },
+            { id: "core", label: `Ứng dụng cốt lõi (${PRODUCTS_CORE})` },
+            { id: "industry", label: `Giải pháp ngành nghề (${PRODUCTS_INDUSTRY})` },
           ].map((tab) => (
             <button
               key={tab.id}

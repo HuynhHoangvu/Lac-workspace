@@ -16,7 +16,9 @@ import (
 func mountWeb(r chi.Router, dir, sidecarURL string) {
 	if u, err := url.Parse(strings.NewReplacer("ws://", "http://", "wss://", "https://").Replace(sidecarURL)); err == nil && u.Host != "" {
 		proxy := httputil.NewSingleHostReverseProxy(u) // handles WebSocket upgrades
-		r.Handle("/collab/*", http.StripPrefix("/collab", proxy))
+		h := http.StripPrefix("/collab", proxy)
+		r.Handle("/collab", h) // what the editor opens; "/collab/*" alone does not match it
+		r.Handle("/collab/*", h)
 	}
 	files := http.FileServer(http.Dir(dir))
 	r.Get("/*", func(w http.ResponseWriter, req *http.Request) {
@@ -48,4 +50,15 @@ func clientSidecarURL(sidecarURL string) string {
 		return ""
 	}
 	return sidecarURL
+}
+
+// securityHeaders stops other sites from framing the app and browsers from guessing content types.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		next.ServeHTTP(w, r)
+	})
 }

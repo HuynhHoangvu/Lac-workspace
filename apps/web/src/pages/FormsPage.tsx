@@ -1,3 +1,4 @@
+import { useCanManage } from "../lib/canManage";
 import { confirmDialog } from "../components/confirm";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
@@ -61,6 +62,7 @@ export function FormsPage() {
     );
   }, [forms, searchQuery]);
 
+  const can = useCanManage();
   const handleDelete = async (id: string, title: string) => {
     if (!(await confirmDialog({ title: `Xoá biểu mẫu "${title}"?`, confirmLabel: "Xoá", danger: true }))) return;
     try {
@@ -208,13 +210,15 @@ export function FormsPage() {
                           Điền mẫu
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setResultsForm(form)}
-                        className="touch-target-row rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 transition-colors motion-reduce:transition-none hover:bg-slate-50 md:min-h-0 md:px-2.5"
-                      >
-                        Kết quả
-                      </button>
+                      {can(form.creator_id) && (
+                        <button
+                          type="button"
+                          onClick={() => setResultsForm(form)}
+                          className="touch-target-row rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 transition-colors motion-reduce:transition-none hover:bg-slate-50 md:min-h-0 md:px-2.5"
+                        >
+                          Kết quả
+                        </button>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1">
@@ -226,22 +230,26 @@ export function FormsPage() {
                       >
                         <IconLink className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setBuilderForm(form)}
-                        title="Chỉnh sửa"
-                        className="touch-target flex items-center justify-center rounded-lg p-1.5 text-slate-400 transition-colors motion-reduce:transition-none hover:bg-slate-100 hover:text-black md:min-h-0 md:min-w-0"
-                      >
-                        <IconEdit className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(form.id, form.title)}
-                        title="Xóa"
-                        className="touch-target flex items-center justify-center rounded-lg p-1.5 text-slate-400 transition-colors motion-reduce:transition-none hover:bg-slate-100 hover:text-black md:min-h-0 md:min-w-0"
-                      >
-                        <IconTrash className="w-3.5 h-3.5" />
-                      </button>
+                      {can(form.creator_id) && (
+                        <button
+                          type="button"
+                          onClick={() => setBuilderForm(form)}
+                          title="Chỉnh sửa"
+                          className="touch-target flex items-center justify-center rounded-lg p-1.5 text-slate-400 transition-colors motion-reduce:transition-none hover:bg-slate-100 hover:text-black md:min-h-0 md:min-w-0"
+                        >
+                          <IconEdit className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {can(form.creator_id) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(form.id, form.title)}
+                          title="Xóa"
+                          className="touch-target flex items-center justify-center rounded-lg p-1.5 text-slate-400 transition-colors motion-reduce:transition-none hover:bg-slate-100 hover:text-black md:min-h-0 md:min-w-0"
+                        >
+                          <IconTrash className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

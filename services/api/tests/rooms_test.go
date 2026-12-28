@@ -24,8 +24,8 @@ func TestIntegrationRoomsBooking(t *testing.T) {
 		t.Fatalf("first booking: %d", resp.StatusCode)
 	}
 	// Overlapping slots are refused; back-to-back slots are fine.
-	if resp, _ := b.do("POST", "/rooms/rooms/"+room+"/bookings", slot(30*time.Minute, 90*time.Minute)); resp.StatusCode != 400 {
-		t.Fatalf("overlap: %d, want 400", resp.StatusCode)
+	if resp, _ := b.do("POST", "/rooms/rooms/"+room+"/bookings", slot(30*time.Minute, 90*time.Minute)); resp.StatusCode != 409 {
+		t.Fatalf("overlap: %d, want 409", resp.StatusCode)
 	}
 	if resp, _ := b.do("POST", "/rooms/rooms/"+room+"/bookings", slot(time.Hour, 2*time.Hour)); resp.StatusCode != 200 {
 		t.Fatalf("adjacent booking: %d, want 200", resp.StatusCode)

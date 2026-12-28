@@ -1,3 +1,4 @@
+import { useCanManage } from "../lib/canManage";
 import { confirmDialog } from "../components/confirm";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
@@ -47,6 +48,7 @@ export function MinutesPage() {
     );
   }, [minutesList, searchQuery]);
 
+  const can = useCanManage();
   const handleDelete = async (id: string, title: string) => {
     if (!(await confirmDialog({ title: `Xoá biên bản "${title}"?`, confirmLabel: "Xoá", danger: true }))) return;
     try {
@@ -205,23 +207,27 @@ export function MinutesPage() {
                     </span>
 
                     <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        onClick={() => handleGenerateAI(minute.id)}
-                        disabled={generateAIMutation.isPending}
-                        title="Tạo lại tóm tắt bằng AI"
-                        className="touch-target flex items-center justify-center rounded-lg p-1.5 text-slate-400 transition-colors motion-reduce:transition-none hover:bg-slate-100 hover:text-black md:min-h-0 md:min-w-0"
-                      >
-                        <IconZap className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(minute.id, minute.title)}
-                        title="Xóa biên bản"
-                        className="touch-target flex items-center justify-center rounded-lg p-1.5 text-slate-400 transition-colors motion-reduce:transition-none hover:bg-slate-100 hover:text-black md:min-h-0 md:min-w-0"
-                      >
-                        <IconTrash className="w-3.5 h-3.5" />
-                      </button>
+                      {can(minute.creator_id) && (
+                        <button
+                          type="button"
+                          onClick={() => handleGenerateAI(minute.id)}
+                          disabled={generateAIMutation.isPending}
+                          title="Tạo lại tóm tắt bằng AI"
+                          className="touch-target flex items-center justify-center rounded-lg p-1.5 text-slate-400 transition-colors motion-reduce:transition-none hover:bg-slate-100 hover:text-black md:min-h-0 md:min-w-0"
+                        >
+                          <IconZap className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {can(minute.creator_id) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(minute.id, minute.title)}
+                          title="Xóa biên bản"
+                          className="touch-target flex items-center justify-center rounded-lg p-1.5 text-slate-400 transition-colors motion-reduce:transition-none hover:bg-slate-100 hover:text-black md:min-h-0 md:min-w-0"
+                        >
+                          <IconTrash className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

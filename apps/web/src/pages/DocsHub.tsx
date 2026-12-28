@@ -20,7 +20,7 @@ export function DocsHub() {
               key={t.to}
               to={t.to}
               className={({ isActive }) =>
-                `touch-target-row rounded-full px-3 py-1 text-xs font-medium transition-colors motion-reduce:transition-none md:min-h-0 ${
+                `touch-target-row inline-flex items-center rounded-full px-3 py-1 text-xs font-medium transition-colors motion-reduce:transition-none md:min-h-0 ${
                   isActive ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
                 }`
               }

@@ -1,3 +1,4 @@
+import { useCanManage } from "../lib/canManage";
 import { confirmDialog } from "../components/confirm";
 import { toast } from "sonner";
 import { useEffect, useState, useId } from "react";
@@ -32,8 +33,6 @@ import { IconMeegle, IconFolder, IconPaperclip, IconClock, IconPlus } from "../c
 import { EmptyState, Modal, Tabs } from "../components/motion";
 import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useMembers } from "../lib/workspaceAdmin";
-import { isAdminRole, useMyRole } from "../lib/admin";
-import { useAuth } from "../lib/auth";
 
 const STATUS_COLUMNS: { key: TaskStatus; label: string; dotColor: string }[] = [
   { key: "todo", label: "Cần làm", dotColor: "bg-slate-400" },
@@ -92,6 +91,7 @@ export function MeeglePage() {
 
   const moveTask = useMoveTask();
   const deleteProject = useDeleteProject();
+  const can = useCanManage();
 
   const filteredTasks = tasks?.filter((t) => {
     if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
@@ -254,18 +254,20 @@ export function MeeglePage() {
               >
                 Thành viên
               </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (await confirmDialog({ title: `Xoá dự án "${currentProject.name}"?`, confirmLabel: "Xoá", danger: true })) {
-                    deleteProject.mutate(currentProject.id);
-                  }
-                }}
-                className="touch-target-row text-xs text-slate-400 transition-colors motion-reduce:transition-none hover:text-red-600 md:min-h-0"
-                title="Xoá dự án này"
-              >
-                Xoá dự án
-              </button>
+              {can(currentProject.owner_id) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (await confirmDialog({ title: `Xoá dự án "${currentProject.name}"?`, confirmLabel: "Xoá", danger: true })) {
+                      deleteProject.mutate(currentProject.id);
+                    }
+                  }}
+                  className="touch-target-row text-xs text-slate-400 transition-colors motion-reduce:transition-none hover:text-red-600 md:min-h-0"
+                  title="Xoá dự án này"
+                >
+                  Xoá dự án
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1450,9 +1452,7 @@ function MyTasksView({ onOpen }: { onOpen: (t: Task) => void }) {
 
 function MembersModal({ projectId, ownerId, onClose }: { projectId: string; ownerId: string; onClose: () => void }) {
   const ws = useActiveWorkspace((s) => s.id) ?? "";
-  const { me } = useAuth();
-  const role = useMyRole();
-  const canManage = me?.id === ownerId || isAdminRole(role);
+  const canManage = useCanManage()(ownerId);
   const { data: members, isLoading, isError, refetch } = useProjectMembers(projectId);
   const { data: people } = useMembers(ws);
   const change = useProjectMemberChange(projectId);

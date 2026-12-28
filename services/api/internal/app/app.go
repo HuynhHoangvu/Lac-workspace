@@ -172,7 +172,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 	checker := authz.NewChecker(d.DB)
 
 	r := chi.NewRouter()
-	r.Use(httpx.RequestID, observe.Middleware, httpx.Recover, httpx.ClientIP, httpx.AccessLog, limitBody(maxRequestBody))
+	r.Use(httpx.RequestID, observe.Middleware, httpx.Recover, httpx.ClientIP, httpx.AccessLog, securityHeaders, limitBody(maxRequestBody))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{cfg.WebBaseURL},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},

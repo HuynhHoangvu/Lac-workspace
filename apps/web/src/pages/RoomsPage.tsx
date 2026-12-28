@@ -1,3 +1,4 @@
+import { useCanManage } from "../lib/canManage";
 import { confirmDialog } from "../components/confirm";
 import { toast } from "sonner";
 import { useState, useId } from "react";
@@ -14,6 +15,13 @@ import {
 import { Modal } from "../components/motion";
 import { IconRooms, IconUsers, IconCalendar, IconCheck, IconTrash, IconPlus } from "../components/Icons";
 
+/** next_booking is the nearest one, which may be days away; the room is in use only once it has started. */
+const bookingTime = (b: { start_time: string; end_time: string }) => {
+  const t = (iso: string) => new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  return `${new Date(b.start_time).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" }).replace("-", "/")} ${t(b.start_time)} - ${t(b.end_time)}`;
+};
+const inUse = (r: MeetingRoom) => !!r.next_booking && new Date(r.next_booking.start_time) <= new Date();
+
 export function RoomsPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedRoom, setSelectedRoom] = useState<MeetingRoom | null>(null);
@@ -25,10 +33,11 @@ export function RoomsPage() {
   });
 
   const deleteRoom = useDeleteRoom();
+  const can = useCanManage();
 
   const totalRooms = rooms?.length ?? 0;
-  const availableRooms = rooms?.filter((r) => r.status === "available" && !r.next_booking).length ?? 0;
-  const occupiedRooms = rooms?.filter((r) => r.next_booking !== undefined).length ?? 0;
+  const availableRooms = rooms?.filter((r) => r.status === "available" && !inUse(r)).length ?? 0;
+  const occupiedRooms = rooms?.filter(inUse).length ?? 0;
   const totalCapacity = rooms?.reduce((acc, r) => acc + (r.capacity || 0), 0) ?? 0;
 
   return (
@@ -52,13 +61,15 @@ export function RoomsPage() {
               </div>
 
               <div className="w-full md:w-auto shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(true)}
-                  className="touch-target-row md:min-h-0 w-full md:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black text-xs font-bold hover:bg-slate-100 transition-all shadow-md"
-                >
-                  <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>Thêm phòng họp</span>
-                </button>
+                {can() && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateModal(true)}
+                    className="touch-target-row md:min-h-0 w-full md:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black text-xs font-bold hover:bg-slate-100 transition-all shadow-md"
+                  >
+                    <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>Thêm phòng họp</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -118,11 +129,11 @@ export function RoomsPage() {
             <div className="col-span-full py-16 text-center bg-white rounded-3xl border border-dashed border-slate-200 p-8">
               <IconRooms className="w-10 h-10 text-slate-300 mx-auto" />
               <p className="mt-2 text-sm font-semibold text-slate-700">Chưa có phòng họp nào</p>
-              <p className="text-xs text-slate-400 mt-1">Bấm "Thêm phòng họp" để đăng ký tài nguyên đầu tiên.</p>
+              <p className="text-xs text-slate-400 mt-1">{can() ? 'Bấm "Thêm phòng họp" để đăng ký phòng đầu tiên.' : "Quản trị viên chưa thêm phòng nào."}</p>
             </div>
           ) : (
             rooms.map((room) => {
-              const isOccupied = room.next_booking !== undefined;
+              const isOccupied = inUse(room);
               return (
                 <motion.div
                   key={room.id}
@@ -189,15 +200,7 @@ export function RoomsPage() {
                         <div className="font-bold flex items-center justify-between text-[11px] text-slate-900">
                           <span>Lịch họp đang diễn ra / sắp tới:</span>
                           <span className="font-mono">
-                            {new Date(room.next_booking.start_time).toLocaleTimeString("vi-VN", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                            {" - "}
-                            {new Date(room.next_booking.end_time).toLocaleTimeString("vi-VN", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
+                            {bookingTime(room.next_booking)}
                           </span>
                         </div>
                         <div className="truncate font-semibold text-slate-800">{room.next_booking.title}</div>
@@ -225,19 +228,21 @@ export function RoomsPage() {
                       Lịch phòng
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (await confirmDialog({ title: `Xoá phòng "${room.name}"?`, confirmLabel: "Xoá", danger: true })) {
-                          deleteRoom.mutate(room.id);
-                        }
-                      }}
-                      className="touch-target md:min-h-0 md:min-w-0 p-2 rounded-xl border border-transparent hover:border-slate-200 text-slate-400 hover:text-black transition-all inline-flex items-center justify-center"
-                      title="Xoá phòng này"
-                      aria-label="Xoá phòng này"
-                    >
-                      <IconTrash className="w-3.5 h-3.5" />
-                    </button>
+                    {can() && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (await confirmDialog({ title: `Xoá phòng "${room.name}"?`, confirmLabel: "Xoá", danger: true })) {
+                            deleteRoom.mutate(room.id);
+                          }
+                        }}
+                        className="touch-target md:min-h-0 md:min-w-0 p-2 rounded-xl border border-transparent hover:border-slate-200 text-slate-400 hover:text-black transition-all inline-flex items-center justify-center"
+                        title="Xoá phòng này"
+                        aria-label="Xoá phòng này"
+                      >
+                        <IconTrash className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </motion.div>
               );

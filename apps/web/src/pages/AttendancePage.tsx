@@ -263,9 +263,9 @@ function ClockPage() {
           <AutoToggle />
 
           {/* Tabs */}
-          <div className="no-scrollbar mt-8 flex overflow-x-auto rounded-full border border-slate-200 p-1 text-sm">
+          <div className="mt-8 flex scroll-mt-3 flex-wrap rounded-3xl border border-slate-200 p-1 text-sm">
             {(["today", "month", "away", ...(reviewer ? ["review", "dept"] : []), ...(admin || hr ? ["setup"] : [])] as Array<typeof tab>).map((t) => (
-              <button key={t} type="button" onClick={() => setTab(t)} className="touch-target-row relative flex-1 shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 font-medium md:min-h-0">
+              <button key={t} type="button" onClick={(e) => { setTab(t); e.currentTarget.parentElement?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }} className="touch-target-row relative flex-1 shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 font-medium md:min-h-0">
                 {tab === t && <motion.span layoutId="att-tab" className="absolute inset-0 rounded-full bg-black" transition={{ type: "spring", stiffness: 500, damping: 36 }} />}
                 <span className={`relative ${tab === t ? "text-white" : "text-slate-600"}`}>{t === "today" ? "Hôm nay" : t === "month" ? "Tháng này" : t === "away" ? "Lịch vắng" : t === "review" ? "Cần duyệt" : t === "dept" ? "Theo phòng" : "Thiết lập"}</span>
               </button>

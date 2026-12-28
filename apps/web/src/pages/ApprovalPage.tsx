@@ -26,6 +26,7 @@ import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useMembers } from "../lib/workspaceAdmin";
 import { TemplateEditor } from "../components/approval/TemplateEditor";
 import { DelegationDialog } from "../components/approval/DelegationDialog";
+import { formRows } from "../lib/approvalForm";
 import { ApprovalReport } from "../components/approval/ApprovalReport";
 
 type TabType = "to_review" | "mine" | "templates" | "all" | "report";
@@ -859,13 +860,11 @@ function RequestDetailModal({
           </h3>
           {request.form_data && Object.keys(request.form_data).length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-slate-50 p-4 border border-slate-100">
-              {Object.entries(request.form_data).map(([k, v]) => (
+              {formRows(request.form_data, definition?.form_schema).map(({ k, label, v }) => (
                 <div key={k} className="p-2">
-                  <p className="text-[11px] font-medium text-slate-400">
-                    {definition?.form_schema.find((f) => f.id === k)?.label ?? k.replace(/_/g, " ")}
-                  </p>
+                  <p className="text-[11px] font-medium text-slate-400">{label}</p>
                   <p className="mt-0.5 text-xs font-semibold text-slate-800 break-words">
-                    {String(v ?? "—")}
+                    {v}
                   </p>
                 </div>
               ))}

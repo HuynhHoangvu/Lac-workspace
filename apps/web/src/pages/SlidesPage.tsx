@@ -1,3 +1,4 @@
+import { useCanManage } from "../lib/canManage";
 import { confirmDialog } from "../components/confirm";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -36,6 +37,7 @@ export function SlidesPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   const deleteDeck = useDeleteSlideDeck();
+  const can = useCanManage();
 
   // If a deck is open in studio editor
   if (selectedDeckId) {
@@ -227,20 +229,22 @@ export function SlidesPage() {
                       >
                         Chỉnh sửa
                       </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (await confirmDialog({ title: `Xoá bản trình chiếu "${deck.title}"?`, confirmLabel: "Xoá", danger: true })) {
-                            void deleteDeck.mutateAsync(deck.id);
-                          }
-                        }}
-                        className="touch-target flex items-center justify-center p-1 text-gray-400 transition-colors motion-reduce:transition-none hover:text-rose-600 md:min-h-0 md:min-w-0"
-                        title="Xoá bản trình chiếu"
-                      >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                        </svg>
-                      </button>
+                      {can(deck.created_by) && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (await confirmDialog({ title: `Xoá bản trình chiếu "${deck.title}"?`, confirmLabel: "Xoá", danger: true })) {
+                              void deleteDeck.mutateAsync(deck.id);
+                            }
+                          }}
+                          className="touch-target flex items-center justify-center p-1 text-gray-400 transition-colors motion-reduce:transition-none hover:text-rose-600 md:min-h-0 md:min-w-0"
+                          title="Xoá bản trình chiếu"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                            <path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                          </svg>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

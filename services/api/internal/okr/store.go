@@ -40,7 +40,7 @@ func (s *store) seedDefaults(ctx context.Context, tenantID, userID, userName str
 	objID := "obj-" + id.New()
 	_, err = s.db.Exec(ctx, `
 		INSERT INTO okr_objectives (id, tenant_id, cycle_id, title, description, level, department_name, owner_id, owner_name, status, progress)
-		VALUES ($1, $2, $3, $4, $5, 'company', 'Ban Giám đốc', $6, $7, 'on_track', 72.5)
+		VALUES ($1, $2, $3, $4, $5, 'company', 'Ban Giám đốc', $6, $7, 'on_track', 65)
 	`, objID, tenantID, cycleID, "Đột phá tăng trưởng doanh thu & mở rộng hệ sinh thái số LẠC tại Việt Nam", "Mục tiêu trọng tâm nhằm gia tăng gắn kết đội ngũ và số hoá toàn diện quy trình vận hành.", userID, userName)
 	if err != nil {
 		return err

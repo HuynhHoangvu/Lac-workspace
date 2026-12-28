@@ -26,6 +26,11 @@ const VI: Record<string, string> = {
   CONFLICT: "Nội dung bị trùng hoặc vừa được người khác thay đổi.",
   VALIDATION: "Thông tin chưa hợp lệ, hãy kiểm tra lại.",
   RATE_LIMITED: "Bạn thao tác quá nhanh, hãy đợi một chút rồi thử lại.",
+  SEAT_LIMIT: "Đã dùng hết số ghế của gói. Hãy mua thêm ghế ở mục Gói và thanh toán.",
+  PRODUCT_DISABLED: "Quản trị viên đã tắt phân hệ này.",
+  GUEST_DISABLED: "Không gian làm việc này không nhận tài khoản Khách.",
+  SESSION_EXPIRED: "Phiên đăng nhập đã hết. Hãy đăng nhập lại.",
+  NOT_IMPLEMENTED: "Tính năng này chưa được bật trên máy chủ.",
   BAD_REQUEST: "Thông tin gửi đi chưa đúng, hãy kiểm tra lại.",
 };
 
