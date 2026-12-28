@@ -155,12 +155,12 @@ export function TableShell({ children, minWidth = 560, cards = false }: { childr
     <div
       className={
         cards
-          ? "md:overflow-x-auto md:rounded-xl md:border md:border-slate-200 md:bg-white"
+          ? "wide:overflow-x-auto wide:rounded-xl wide:border wide:border-slate-200 wide:bg-white"
           : "overflow-x-auto rounded-xl border border-slate-200 bg-white"
       }
     >
       <table
-        className={cards ? "table-cards w-full text-sm md:min-w-[var(--table-min-w)]" : "w-full text-sm"}
+        className={cards ? "table-cards w-full text-sm wide:min-w-[var(--table-min-w)]" : "w-full text-sm"}
         style={cards ? ({ "--table-min-w": `${minWidth}px` } as CSSProperties) : { minWidth }}
       >
         {children}

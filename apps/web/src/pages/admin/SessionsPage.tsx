@@ -71,7 +71,7 @@ export function SessionsPage() {
                 <td className={`${tdCls} font-mono text-xs text-slate-500`} data-label="IP">{s.ip || "—"}</td>
                 <td className={`${tdCls} text-xs text-slate-500`} data-label="Đăng nhập lúc">{fmtDateTime(s.created_at)}</td>
                 <td className={`${tdCls} text-xs text-slate-500`} data-label="Hết hạn">{fmtDateTime(s.expires_at)}</td>
-                <td className={`${tdCls} text-right ${s.current ? "hidden md:table-cell" : ""}`} data-label="">
+                <td className={`${tdCls} text-right ${s.current ? "hidden wide:table-cell" : ""}`} data-label="">
                   {!s.current && (
                     <Button
                       variant="ghostDanger"

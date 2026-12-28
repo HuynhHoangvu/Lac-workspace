@@ -92,9 +92,9 @@ func TestIntegrationAttendanceSheet(t *testing.T) {
 			t.Errorf("%d March = %v, want %s", day, status(day)["status"], st)
 		}
 	}
-	// Other modules read who is away: dates only, clipped to the range, for any colleague.
+	// Other modules read who is away: name and dates only, never the reason, clipped to the range, for any colleague.
 	_, aw := a.do("GET", "/attendance/away?from=2025-03-07&to=2025-03-31&user_ids="+bobID, nil)
-	if l := dataList(aw); len(l) != 1 || fmt.Sprint(l[0]) != fmt.Sprint(map[string]any{"user_id": bobID, "from": "2025-03-07", "to": "2025-03-07"}) {
+	if l := dataList(aw); len(l) != 1 || fmt.Sprint(l[0]) != fmt.Sprint(map[string]any{"user_id": bobID, "name": "Bob", "from": "2025-03-07", "to": "2025-03-07"}) {
 		t.Fatalf("away: %#v", aw)
 	}
 	if _, aw := b.do("GET", "/attendance/away?from=2025-04-01&to=2025-04-30", nil); len(dataList(aw)) != 0 {

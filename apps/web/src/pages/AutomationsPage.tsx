@@ -50,14 +50,15 @@ export function AutomationsPage() {
     }
   };
 
+  // Only where the list stays on screen: on a phone this would undo the back button.
   useEffect(() => {
-    if (!sel && list?.length) setSel(list[0].id);
+    if (!sel && list?.length && window.matchMedia("(min-width: 1152px)").matches) setSel(list[0].id);
   }, [list, sel]);
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-slate-50/40">
       {/* Sidebar - danh sách quy trình */}
-      <aside className={`flex h-full w-full flex-col border-r border-slate-200 bg-white md:w-80 md:shrink-0 ${sel ? "hidden md:flex" : "flex"}`}>
+      <aside className={`flex h-full w-full flex-col border-r border-slate-200 bg-white wide:w-80 wide:shrink-0 ${sel ? "hidden wide:flex" : "flex"}`}>
         <div className="border-b border-slate-100 p-4">
           <div className="flex items-center gap-2">
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-black text-white">
@@ -193,7 +194,7 @@ export function AutomationsPage() {
       </aside>
 
       {/* Main Content Area */}
-      <main className={`flex-1 overflow-y-auto bg-white ${!sel ? "hidden md:flex" : "flex flex-col"}`}>
+      <main className={`flex-1 overflow-y-auto bg-white ${!sel ? "hidden wide:flex" : "flex flex-col"}`}>
         {sel ? (
           <Editor key={sel} id={sel} onBack={() => setSel(undefined)} />
         ) : (
@@ -239,12 +240,12 @@ function Editor({ id, onBack }: { id: string; onBack: () => void }) {
   return (
     <div className="flex h-full flex-col">
       {/* Header */}
-      <header className="flex shrink-0 flex-col gap-2.5 border-b border-slate-200 px-3 py-3 md:flex-row md:items-center md:justify-between md:px-6">
+      <header className="flex shrink-0 flex-col gap-2.5 border-b border-slate-200 px-3 py-3 wide:flex-row wide:items-center wide:justify-between md:px-6">
         <div className="flex items-start sm:items-center gap-2 min-w-0">
           <button
             type="button"
             aria-label="Quay lại danh sách"
-            className="touch-target shrink-0 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 md:hidden"
+            className="touch-target shrink-0 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 wide:hidden"
             onClick={onBack}
           >
             <IconChevronLeft className="h-4 w-4" />
@@ -265,10 +266,10 @@ function Editor({ id, onBack }: { id: string; onBack: () => void }) {
         </div>
 
         {/* Tab switch */}
-        <div className="no-scrollbar flex w-full overflow-x-auto rounded-xl bg-slate-100 p-1 md:w-auto shrink-0">
+        <div className="no-scrollbar flex w-full overflow-x-auto rounded-xl bg-slate-100 p-1 wide:w-auto shrink-0">
           <button
             type="button"
-            className={`touch-target-row md:min-h-0 flex-1 md:flex-initial shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 md:py-1 text-xs font-medium transition-colors ${
+            className={`touch-target-row md:min-h-0 flex-1 wide:flex-initial shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 md:py-1 text-xs font-medium transition-colors ${
               activeTab === "builder" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
             }`}
             onClick={() => setActiveTab("builder")}
@@ -277,7 +278,7 @@ function Editor({ id, onBack }: { id: string; onBack: () => void }) {
           </button>
           <button
             type="button"
-            className={`touch-target-row md:min-h-0 flex-1 md:flex-initial shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 md:py-1 text-xs font-medium transition-colors ${
+            className={`touch-target-row md:min-h-0 flex-1 wide:flex-initial shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 md:py-1 text-xs font-medium transition-colors ${
               activeTab === "test" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
             }`}
             onClick={() => setActiveTab("test")}
@@ -286,7 +287,7 @@ function Editor({ id, onBack }: { id: string; onBack: () => void }) {
           </button>
           <button
             type="button"
-            className={`touch-target-row md:min-h-0 flex-1 md:flex-initial shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 md:py-1 text-xs font-medium transition-colors ${
+            className={`touch-target-row md:min-h-0 flex-1 wide:flex-initial shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 md:py-1 text-xs font-medium transition-colors ${
               activeTab === "runs" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
             }`}
             onClick={() => setActiveTab("runs")}

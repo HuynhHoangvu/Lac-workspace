@@ -72,7 +72,7 @@ export function RolesPage() {
                   return (
                     <td key={r} data-label={roleLabel[r]} className={`${tdCls} text-center`}>
                       {v === true ? (
-                        <IconCheck aria-label="Có" role="img" className="h-4 w-4 text-slate-900 md:mx-auto" />
+                        <IconCheck aria-label="Có" role="img" className="h-4 w-4 text-slate-900 wide:mx-auto" />
                       ) : typeof v === "string" ? (
                         <span className="text-[11px] text-slate-500">{v}</span>
                       ) : (

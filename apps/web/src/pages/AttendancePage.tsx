@@ -451,7 +451,7 @@ function AutoToggle() {
           aria-label="Tự vào ca khi mở Lạc buổi sáng"
           disabled={busy}
           onClick={flip}
-          className={`relative h-7 w-12 shrink-0 rounded-full transition-colors duration-[120ms] motion-reduce:transition-none ${on ? "bg-black" : "bg-slate-300"}`}
+          className={`relative h-7 w-12 shrink-0 rounded-full before:absolute before:-inset-2 before:content-[''] transition-colors duration-[120ms] motion-reduce:transition-none ${on ? "bg-black" : "bg-slate-300"}`}
         >
           <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white transition-transform duration-[120ms] motion-reduce:transition-none ${on ? "translate-x-[1.375rem]" : "translate-x-0.5"}`} />
         </button>

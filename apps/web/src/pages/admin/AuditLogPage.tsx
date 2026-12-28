@@ -115,7 +115,7 @@ export function AuditLogPage() {
         }
       />
 
-      <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-3 grid gap-2 sm:grid-cols-2 wide:grid-cols-4">
         <select className={inputCls} value={filter.action ?? ""} onChange={(e) => set("action", e.target.value)} aria-label="Loại hành động">
           {auditGroups.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
         </select>

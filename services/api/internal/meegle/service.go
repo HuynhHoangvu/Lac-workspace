@@ -353,7 +353,11 @@ func (s *Service) afterWrite(ctx context.Context, before, after *Task) {
 	if typ, title := assigneeNews(before, after, reqctx.UserID(ctx)); typ != "" && s.notify != nil {
 		body := after.Title
 		if after.DueDate != nil {
-			body += " · hạn " + *after.DueDate
+			due := *after.DueDate
+			if d, err := time.Parse(time.DateOnly, due); err == nil {
+				due = d.Format("02/01/2006")
+			}
+			body += " · hạn " + due
 		}
 		key := fmt.Sprintf("%s:%s:%d", typ, after.ID, time.Now().UnixNano())
 		_ = s.notify.Notify(ctx, tid, []string{*after.AssigneeID}, key, typ, title, body, after.ID,

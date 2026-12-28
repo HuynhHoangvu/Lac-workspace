@@ -447,7 +447,7 @@ function MinuteDetailModal({
                             </p>
                             <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
                               <span>Người nhận: <strong className="text-slate-700">{item.assignee}</strong></span>
-                              {item.due_date && <span>• Hạn: {item.due_date}</span>}
+                              {item.due_date && <span>• Hạn: {item.due_date.split("-").reverse().join("/")}</span>}
                             </div>
                           </div>
                         </div>

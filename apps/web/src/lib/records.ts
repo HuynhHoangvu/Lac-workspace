@@ -20,6 +20,7 @@ export type OfficeRecord = {
   security_level: SecurityLevel;
   retention_period: RetentionPeriod;
   file_name: string;
+  file_id?: string | null;
   has_digital_signature: boolean;
   signed_by?: string | null;
   signed_at?: string | null;
@@ -37,6 +38,7 @@ export type CreateRecordInput = {
   security_level: SecurityLevel;
   retention_period: RetentionPeriod;
   file_name: string;
+  file_id?: string;
   box_number?: string;
   description: string;
 };

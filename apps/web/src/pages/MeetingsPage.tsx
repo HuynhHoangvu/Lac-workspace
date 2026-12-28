@@ -221,8 +221,19 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
           if (reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.PARTICIPANT_REMOVED) onLeave();
         });
         await r.connect(tok.url, tok.token);
-        if (join.mic) await r.localParticipant.setMicrophoneEnabled(true).catch(() => setMicOn(false));
-        if (join.cam) await r.localParticipant.setCameraEnabled(true).catch(() => setCamOn(false));
+        // The waiting screen has just let go of the devices, and some need a moment before they open again.
+        const open = (start: () => Promise<unknown>) =>
+          start().catch(() => new Promise((done) => setTimeout(done, 800)).then(start));
+        if (join.mic)
+          await open(() => r.localParticipant.setMicrophoneEnabled(true)).catch(() => {
+            setMicOn(false);
+            toast.error("Không mở được mic", "Bấm nút mic để thử lại.");
+          });
+        if (join.cam)
+          await open(() => r.localParticipant.setCameraEnabled(true)).catch(() => {
+            setCamOn(false);
+            toast.error("Không mở được camera", "Bấm nút camera để thử lại.");
+          });
         if (cancelled) {
           await r.disconnect();
           return;

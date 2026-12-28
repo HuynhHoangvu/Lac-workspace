@@ -52,5 +52,6 @@ var (
 	Conflict     = New(http.StatusConflict, "CONFLICT", "Resource already exists")
 	Validation   = New(http.StatusUnprocessableEntity, "VALIDATION", "Validation failed")
 	RateLimited  = New(http.StatusTooManyRequests, "RATE_LIMITED", "Too many requests")
+	Unavailable  = New(http.StatusServiceUnavailable, "UNAVAILABLE", "Temporarily unavailable, try again")
 	BadRequest   = New(http.StatusBadRequest, "BAD_REQUEST", "Malformed request")
 )

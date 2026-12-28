@@ -182,9 +182,13 @@ function HolidaysPanel() {
         </div>
       </div>
       <p className="mt-1 text-xs text-slate-500">Ngày lễ không tính là vắng.</p>
-      <div className="mt-2 flex gap-2">
-        <input type="date" value={day} onChange={(e) => setDay(e.target.value)} className={`${field} mt-0 w-36 shrink-0`} aria-label="Ngày" />
-        <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="Tên ngày lễ" className={`${field} mt-0 min-w-0`} />
+      <div className="mt-2 flex flex-wrap gap-2">
+        <div className="w-36 shrink-0">
+          <input type="date" value={day} onChange={(e) => setDay(e.target.value)} className={`${field} mt-0`} aria-label="Ngày" />
+        </div>
+        <div className="min-w-32 flex-1">
+          <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="Tên ngày lễ" className={`${field} mt-0`} />
+        </div>
         <button
           type="button"
           disabled={!day || !name.trim() || save.isPending}

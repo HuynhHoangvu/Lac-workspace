@@ -20,6 +20,7 @@ export class ApiError extends Error {
 const VI: Record<string, string> = {
   NETWORK: "Mất kết nối mạng. Nội dung chưa được lưu, hãy thử lại.",
   INTERNAL: "Máy chủ gặp lỗi. Nội dung chưa được lưu, hãy thử lại.",
+  UNAVAILABLE: "Máy chủ đang bận, hãy thử lại sau ít giây.",
   UNAUTHORIZED: "Phiên đăng nhập đã hết. Hãy đăng nhập lại.",
   FORBIDDEN: "Bạn không có quyền làm việc này.",
   NOT_FOUND: "Không tìm thấy nội dung, hoặc bạn không có quyền xem.",

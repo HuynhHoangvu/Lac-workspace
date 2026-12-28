@@ -389,7 +389,7 @@ function GridView({ view, fields, tableId, search }: { view: View; fields: Field
   if (!rows) {
     return (
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="min-w-max border-collapse text-sm">
+        <table className="base-grid min-w-max border-collapse text-sm">
           <thead className="sticky top-0 z-10 bg-gray-50">
             <tr>
               {fields.map((f) => (
@@ -417,7 +417,7 @@ function GridView({ view, fields, tableId, search }: { view: View; fields: Field
 
   return (
     <div ref={parentRef} className="min-h-0 flex-1 overflow-auto">
-      <table className="min-w-max border-collapse text-sm">
+      <table className="base-grid min-w-max border-collapse text-sm">
         <thead className="sticky top-0 z-10 bg-gray-50">
           <tr>
             {fields.map((f) => (
@@ -444,6 +444,7 @@ function GridView({ view, fields, tableId, search }: { view: View; fields: Field
                 key={row.id}
                 className={`hover:bg-gray-50 ${isNew ? "reveal-item" : ""}`}
                 style={isNew ? { animationDelay: `${Math.min(vRow.index, 12) * 25}ms` } : undefined}
+                ref={rowVirtualizer.measureElement}
                 data-index={vRow.index}
               >
                 {fields.map((f, i) => (
@@ -470,7 +471,7 @@ function GridView({ view, fields, tableId, search }: { view: View; fields: Field
       </table>
       <RowsFooter q={q} empty={items.length === 0} />
       <button
-        className="press m-2 rounded border border-dashed border-gray-300 px-3 py-1 text-sm text-gray-500 hover:bg-gray-50"
+        className="press touch-target-row md:min-h-0 m-2 rounded border border-dashed border-gray-300 px-3 py-1 text-sm text-gray-500 hover:bg-gray-50"
         onClick={() => createRecord.mutate({})}
       >
         <IconPlus className="mr-1 inline-block h-3.5 w-3.5 align-[-2px]" />
@@ -533,7 +534,7 @@ function MobileCardView({ view, fields, tableId, search }: { view: View; fields:
                 {rest.map((f) => (
                   <div
                     key={f.id}
-                    className="grid min-h-[44px] grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 text-sm [&_input:not([type=checkbox])]:w-full [&_textarea]:w-full"
+                    className="base-grid grid min-h-[44px] grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 text-sm [&_input:not([type=checkbox])]:w-full [&_textarea]:w-full"
                   >
                     <span className="truncate text-xs text-gray-500">{f.name}</span>
                     <span className="min-w-0">

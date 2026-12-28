@@ -12,9 +12,10 @@ import {
   type Conversation,
   type Message,
 } from "../../lib/chat";
-import { uploadFile, useFile, formatFileSize, type FileRecord } from "../../lib/files";
+import { Attachment } from "../Attachment";
+import { uploadFile, type FileRecord } from "../../lib/files";
 import { confirmDialog } from "../confirm";
-import { IconCheck, IconEye, IconHeart, IconHelp, IconStar, IconThumbUp, IconChevronLeft, IconEdit, IconFileText, IconMeetings, IconPaperclip, IconSend, IconTrash, IconUsers, IconX } from "../Icons";
+import { IconCheck, IconEye, IconHeart, IconHelp, IconStar, IconThumbUp, IconChevronLeft, IconEdit, IconMeetings, IconPaperclip, IconSend, IconTrash, IconUsers, IconX } from "../Icons";
 import { MembersDialog } from "./MembersDialog";
 
 export type Person = { user_id: string; display_name: string };
@@ -50,27 +51,6 @@ function MessageText({ text, names }: { text: string; names: string[] }) {
         ),
       )}
     </span>
-  );
-}
-
-function Attachment({ id }: { id: string }) {
-  const { data: f, isError } = useFile(id);
-  if (isError) return <p className="mt-1 text-[11px] opacity-60">Tệp không còn hoặc bạn không có quyền xem.</p>;
-  if (!f) return <div className="skeleton mt-1 h-10 w-40 rounded-lg" />;
-  if (f.content_type.startsWith("image/") && f.download_url)
-    return (
-      <a href={f.download_url} target="_blank" rel="noreferrer" className="mt-1 block">
-        <img src={f.download_url} alt={f.filename} loading="lazy" className="max-h-60 max-w-full rounded-lg object-contain" />
-      </a>
-    );
-  return (
-    <a href={f.download_url} target="_blank" rel="noreferrer" className="mt-1 flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-400/40 px-3 py-2">
-      <IconFileText className="h-4 w-4 shrink-0" />
-      <span className="min-w-0">
-        <span className="block truncate font-medium">{f.filename}</span>
-        <span className="block text-[10px] opacity-60">{formatFileSize(f.size_bytes)}</span>
-      </span>
-    </a>
   );
 }
 

@@ -463,7 +463,7 @@ function Webhooks() {
 function Deliveries({ webhookId }: { webhookId: string }) {
   const { data } = useDeliveries(webhookId);
   return (
-    <div className="mt-3 md:overflow-x-auto md:rounded-xl md:border md:border-slate-200 md:bg-white md:p-2">
+    <div className="mt-3 wide:overflow-x-auto wide:rounded-xl wide:border wide:border-slate-200 wide:bg-white wide:p-2">
       <table className="table-cards w-full text-left text-xs">
         <thead>
           <tr className="border-b border-slate-100 text-[10px] uppercase text-slate-400">

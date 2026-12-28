@@ -16,6 +16,10 @@ import {
   useToast,
   type TabItem,
 } from "../components/motion";
+import { Attachment } from "../components/Attachment";
+import { useActiveWorkspace } from "../lib/activeWorkspace";
+import { uploadFile } from "../lib/files";
+import { useMembers } from "../lib/workspaceAdmin";
 import { isAdminRole, useMyRole } from "../lib/admin";
 import {
   useCreateRecord,
@@ -622,6 +626,8 @@ function RecordDetailDrawer({
     error,
     refetch,
   } = useRecord(recordId ?? undefined);
+  const { data: members } = useMembers(useActiveWorkspace((s) => s.id) ?? "");
+  const nameOf = (id?: string | null) => members?.find((m) => m.user_id === id)?.display_name ?? "Người đã rời công ty";
 
   const sec = record
     ? (SECURITY_CONFIG[record.security_level] ?? SECURITY_CONFIG.internal)
@@ -743,12 +749,13 @@ function RecordDetailDrawer({
               value={record.box_number || "Chỉ lưu bản số"}
               mono
             />
-            <DetailRow
-              label="Tên tệp tài liệu"
-              value={record.file_name || "—"}
-              mono
-            />
-            <DetailRow label="Người tạo hồ sơ" value={record.created_by} mono />
+            {!record.file_id && (
+              <DetailRow
+                label="Tệp tài liệu"
+                value={record.file_name ? `${record.file_name} (chưa tải tệp lên)` : "Chưa có tệp"}
+              />
+            )}
+            <DetailRow label="Người tạo hồ sơ" value={members ? nameOf(record.created_by) : "…"} />
             <DetailRow
               label="Ngày tiếp nhận"
               value={formatDateTime(record.created_at)}
@@ -762,6 +769,13 @@ function RecordDetailDrawer({
               }
             />
           </div>
+
+          {record.file_id && (
+            <div className="text-xs">
+              <span className="font-semibold text-slate-900">Tệp tài liệu</span>
+              <Attachment id={record.file_id} />
+            </div>
+          )}
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2 text-xs">
             <div className="flex items-center justify-between">
@@ -783,8 +797,8 @@ function RecordDetailDrawer({
               <div className="space-y-1 pt-1 text-[11px] text-slate-500">
                 <div>
                   Người xác nhận:{" "}
-                  <span className="font-mono text-slate-800">
-                    {record.signed_by || "—"}
+                  <span className="text-slate-800">
+                    {members ? nameOf(record.signed_by) : "…"}
                   </span>
                 </div>
                 <div>
@@ -848,7 +862,9 @@ function CreateRecordModal({
   const [securityLevel, setSecurityLevel] = useState<SecurityLevel>("internal");
   const [retentionPeriod, setRetentionPeriod] =
     useState<RetentionPeriod>("5_years");
-  const [fileName, setFileName] = useState("");
+  const [file, setFile] = useState<File>();
+  const [uploading, setUploading] = useState(false);
+  const busy = uploading || createRecord.isPending;
   const [boxNumber, setBoxNumber] = useState("");
   const [description, setDescription] = useState("");
 
@@ -868,21 +884,35 @@ function CreateRecordModal({
     setDepartment("Hành chính & Văn thư");
     setSecurityLevel("internal");
     setRetentionPeriod("5_years");
-    setFileName("");
+    setFile(undefined);
     setBoxNumber("");
     setDescription("");
   };
 
   const handleClose = () => {
-    if (createRecord.isPending) return;
+    if (busy) return;
     onClose();
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     if (!title.trim()) {
       toast.error("Vui lòng nhập tiêu đề hồ sơ");
       return;
+    }
+
+    let fileId: string | undefined;
+    if (file) {
+      setUploading(true);
+      try {
+        fileId = (await uploadFile(file)).id;
+      } catch (err) {
+        toast.error("Không thể tải tệp lên", getErrorMessage(err));
+        return;
+      } finally {
+        setUploading(false);
+      }
     }
 
     createRecord.mutate(
@@ -892,7 +922,8 @@ function CreateRecordModal({
         department: department.trim(),
         security_level: securityLevel,
         retention_period: retentionPeriod,
-        file_name: fileName.trim(),
+        file_name: file?.name ?? "",
+        file_id: fileId,
         box_number: boxNumber.trim(),
         description: description.trim(),
       },
@@ -923,7 +954,7 @@ function CreateRecordModal({
         <>
           <button
             type="button"
-            disabled={createRecord.isPending}
+            disabled={busy}
             onClick={handleClose}
             className="touch-target-row rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50 transition-colors motion-reduce:transition-none md:min-h-0"
           >
@@ -932,10 +963,10 @@ function CreateRecordModal({
           <button
             type="submit"
             form={formId}
-            disabled={createRecord.isPending}
+            disabled={busy}
             className="touch-target-row rounded-xl bg-black px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 transition-colors motion-reduce:transition-none md:min-h-0"
           >
-            {createRecord.isPending ? "Đang lưu..." : "Lưu trữ hồ sơ"}
+            {uploading ? "Đang tải tệp..." : createRecord.isPending ? "Đang lưu..." : "Lưu trữ hồ sơ"}
           </button>
         </>
       }
@@ -1067,11 +1098,10 @@ function CreateRecordModal({
           </label>
           <input
             id={fileNameId}
-            type="text"
-            placeholder="VD: HOP_DONG_KINH_TE_2026.pdf"
-            value={fileName}
-            onChange={(e) => setFileName(e.target.value)}
-            className="input-mobile-safe w-full rounded-xl border border-slate-200 px-3 py-1.5 text-slate-800 focus:border-black focus:outline-none font-mono"
+            key={open ? "open" : "closed"}
+            type="file"
+            onChange={(e) => setFile(e.target.files?.[0])}
+            className="input-mobile-safe w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-800 focus:border-black focus:outline-none file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-xs file:font-semibold"
           />
         </div>
 

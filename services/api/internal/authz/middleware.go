@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -42,6 +43,16 @@ type Middleware struct {
 	UserBearer BearerResolver // optional mobile/user bearer resolver
 }
 
+// refusal answers denied only when the lookup itself said no. A database that is down or restarting
+// is not a reason to tell people their session is over, which would sign them out.
+func refusal(err error, denied *apperr.Error) *apperr.Error {
+	var e *apperr.Error
+	if errors.As(err, &e) {
+		return denied
+	}
+	return apperr.Unavailable.WithCause(err)
+}
+
 // RequireAuth rejects the request unless it carries a valid session cookie or a
 // valid bearer token. A bearer principal is also bound to its tenant here (it
 // has no workspace header to send).
@@ -54,11 +65,11 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 			if m.UserBearer != nil {
 				ident, tenantID, err = m.UserBearer.ResolvePrincipal(r.Context(), tok)
 			}
-			if err != nil && m.Bearer != nil {
+			if errors.Is(err, apperr.Unauthorized) && m.Bearer != nil {
 				ident, tenantID, err = m.Bearer.ResolvePrincipal(r.Context(), tok)
 			}
 			if err != nil {
-				httpx.Fail(w, r, apperr.Unauthorized)
+				httpx.Fail(w, r, refusal(err, apperr.Unauthorized))
 				return
 			}
 			ctx := reqctx.WithIdentity(r.Context(), ident)
@@ -78,7 +89,7 @@ func (m *Middleware) RequireAuth(next http.Handler) http.Handler {
 		}
 		ident, err := m.Sessions.ResolveSession(r.Context(), secret.Hash(c.Value))
 		if err != nil {
-			httpx.Fail(w, r, apperr.Unauthorized)
+			httpx.Fail(w, r, refusal(err, apperr.Unauthorized))
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(reqctx.WithIdentity(r.Context(), ident)))
@@ -141,7 +152,7 @@ func (m *Middleware) RequireTenant(next http.Handler) http.Handler {
 		role, err := m.Members.MemberRole(r.Context(), tid, ident.UserID)
 		if err != nil {
 			// Not a member -> 404, not 403: don't reveal the tenant exists.
-			httpx.Fail(w, r, apperr.NotFound)
+			httpx.Fail(w, r, refusal(err, apperr.NotFound))
 			return
 		}
 		if guestMayNot(r, role) {

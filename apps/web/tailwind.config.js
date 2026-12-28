@@ -8,6 +8,9 @@ export default {
         // blueprint §6 breakpoints
         sm: "640px",
         md: "768px",
+        lg: "1024px",
+        wide: "1152px", // tables and two-pane pages need this much room beside the menus
+        xl: "1280px",
       },
       colors: {
         brand: {

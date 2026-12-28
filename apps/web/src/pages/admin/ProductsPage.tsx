@@ -129,7 +129,7 @@ export function ProductsPage() {
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+      <div className="flex flex-col wide:flex-row wide:items-center justify-between gap-3 pt-2">
         <div className="relative flex-1 w-full sm:max-w-sm text-xs">
           <IconSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <input
@@ -166,7 +166,7 @@ export function ProductsPage() {
       {isLoading && <SkeletonRows />}
 
       {data && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {filtered.map((p) => {
             const Icon = p.icon;
             const on = data.products[p.key] !== false;

@@ -59,9 +59,9 @@ BEGIN
     ('form_01', v_tenant_id, v_admin_id, 'Khảo sát mức độ hài lòng nhân viên Quý 4/2026',
      'Nhằm không ngừng cải thiện môi trường làm việc, văn hóa doanh nghiệp và chế độ phúc lợi, Ban Giám Đốc mong nhận được ý kiến đóng góp chân thành từ bạn.',
      '[
-       {"id":"f1_q1","label":"Bạn đánh giá môi trường làm việc tại Alpha Corp thế nào?","type":"radio","required":true,"options":["Rất hài lòng","Hài lòng","Bình thường","Cần cải thiện"]},
+       {"id":"f1_q1","label":"Bạn đánh giá môi trường làm việc tại Alpha Corp thế nào?","type":"single_choice","required":true,"options":["Rất hài lòng","Hài lòng","Bình thường","Cần cải thiện"]},
        {"id":"f1_q2","label":"Mức độ hài lòng về thiết bị và công cụ hỗ trợ công việc hiện tại","type":"rating","required":true,"options":["1","2","3","4","5"]},
-       {"id":"f1_q3","label":"Chế độ đãi ngộ và lộ trình thăng tiến của công ty có rõ ràng với bạn không?","type":"select","required":true,"options":["Rất rõ ràng","Khá rõ ràng","Chưa rõ ràng"]},
+       {"id":"f1_q3","label":"Chế độ đãi ngộ và lộ trình thăng tiến của công ty có rõ ràng với bạn không?","type":"single_choice","required":true,"options":["Rất rõ ràng","Khá rõ ràng","Chưa rõ ràng"]},
        {"id":"f1_q4","label":"Đóng góp hoặc đề xuất ý kiến để công ty phát triển tốt hơn","type":"textarea","required":false,"placeholder":"Gợi ý về pantry, hoạt động teambuilding, đào tạo..."}
      ]'::jsonb,
      '{"anonymous":true,"allow_multiple":false,"notification_emails":["hr@alpha-corp.vn"]}'::jsonb,
@@ -71,8 +71,8 @@ BEGIN
      'Biểu mẫu tiếp nhận đăng ký size áo đồng phục, thẻ nhân viên và đề xuất nâng cấp thiết bị phần cứng cá nhân.',
      '[
        {"id":"f2_q1","label":"Họ và tên nhân viên","type":"text","required":true,"placeholder":"Nguyễn Văn A"},
-       {"id":"f2_q2","label":"Size áo thun đồng phục của bạn","type":"select","required":true,"options":["Size S","Size M","Size L","Size XL","Size XXL"]},
-       {"id":"f2_q3","label":"Nhu cầu trang bị thêm thiết bị làm việc","type":"checkbox","required":false,"options":["Màn hình rời 27 inch 4K","Bàn phím cơ & Chuột công thái học","Tai nghe chống ồn","Ghế công thái học"]},
+       {"id":"f2_q2","label":"Size áo thun đồng phục của bạn","type":"single_choice","required":true,"options":["Size S","Size M","Size L","Size XL","Size XXL"]},
+       {"id":"f2_q3","label":"Nhu cầu trang bị thêm thiết bị làm việc","type":"multiple_choice","required":false,"options":["Màn hình rời 27 inch 4K","Bàn phím cơ & Chuột công thái học","Tai nghe chống ồn","Ghế công thái học"]},
        {"id":"f2_q4","label":"Ghi chú bổ sung (nếu có)","type":"textarea","required":false,"placeholder":"Ghi chú về cổng kết nối type-C..."}
      ]'::jsonb,
      '{"anonymous":false,"allow_multiple":false,"notification_emails":[]}'::jsonb,
@@ -81,9 +81,9 @@ BEGIN
     ('form_03', v_tenant_id, v_admin_id, 'Khảo sát địa điểm Team Building Mùa Thu 2026',
      'Bình chọn địa điểm và các hoạt động dã ngoại gắn kết toàn thể cán bộ công nhân viên.',
      '[
-       {"id":"f3_q1","label":"Bạn muốn chuyến đi kéo dài bao nhiêu ngày?","type":"radio","required":true,"options":["2 ngày 1 đêm (Cuối tuần)","3 ngày 2 đêm","Chỉ đi trong ngày"]},
-       {"id":"f3_q2","label":"Điểm đến mà bạn yêu thích nhất","type":"select","required":true,"options":["Đà Lạt mộng mơ","Phú Quốc biển xanh","Quy Nhơn - Phú Yên","Hạ Long du thuyền"]},
-       {"id":"f3_q3","label":"Hoạt động thể thao / giải trí muốn tham gia","type":"checkbox","required":false,"options":["Gala Dinner & DJ Night","Trekking leo núi","Chèo thuyền SUP / Kayak","Trò chơi vận động bãi biển"]}
+       {"id":"f3_q1","label":"Bạn muốn chuyến đi kéo dài bao nhiêu ngày?","type":"single_choice","required":true,"options":["2 ngày 1 đêm (Cuối tuần)","3 ngày 2 đêm","Chỉ đi trong ngày"]},
+       {"id":"f3_q2","label":"Điểm đến mà bạn yêu thích nhất","type":"single_choice","required":true,"options":["Đà Lạt mộng mơ","Phú Quốc biển xanh","Quy Nhơn - Phú Yên","Hạ Long du thuyền"]},
+       {"id":"f3_q3","label":"Hoạt động thể thao / giải trí muốn tham gia","type":"multiple_choice","required":false,"options":["Gala Dinner & DJ Night","Trekking leo núi","Chèo thuyền SUP / Kayak","Trò chơi vận động bãi biển"]}
      ]'::jsonb,
      '{"anonymous":false,"allow_multiple":true,"notification_emails":[]}'::jsonb,
      'draft', now() - interval '5 days')

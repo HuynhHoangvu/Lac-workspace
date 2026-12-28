@@ -207,7 +207,7 @@ function MemberTable() {
                   </td>
                   <td className={tdCls} data-label="Trạng thái">{statusBadge(m.status)}</td>
                   <td className={`${tdCls} text-xs text-slate-500`} data-label="Tham gia">{m.joined_at ? new Date(m.joined_at).toLocaleDateString("vi-VN") : "—"}</td>
-                  <td className={`${tdCls} text-right ${!manage ? "hidden md:table-cell" : ""}`} data-label="">
+                  <td className={`${tdCls} text-right ${!manage ? "hidden wide:table-cell" : ""}`} data-label="">
                     {manage && (
                       <div className="flex flex-wrap justify-end gap-1 w-full md:w-auto">
                         {m.status === "active" ? (
@@ -308,7 +308,7 @@ function InvitationTable() {
                   <td className={tdCls} data-label="Trạng thái"><Badge tone={tone[i.status]}>{label[i.status]}</Badge></td>
                   <td className={`${tdCls} text-xs text-slate-500`} data-label="Người mời">{i.inviter_name}</td>
                   <td className={`${tdCls} text-xs text-slate-500`} data-label="Hết hạn">{fmtDateTime(i.expires_at)}</td>
-                  <td className={`${tdCls} text-right ${!hasActions ? "hidden md:table-cell" : ""}`} data-label="">
+                  <td className={`${tdCls} text-right ${!hasActions ? "hidden wide:table-cell" : ""}`} data-label="">
                     {hasActions && (
                       <div className="flex flex-wrap justify-end gap-1 w-full md:w-auto">
                         <Button
