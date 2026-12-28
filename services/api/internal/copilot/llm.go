@@ -13,13 +13,17 @@ import (
 
 // Block is one piece of a message: text, a tool request from the model, or a tool result we send back.
 type Block struct {
-	Type      string          `json:"type"` // text | tool_use | tool_result
+	Type      string          `json:"type"` // text | tool_use | tool_result | thinking
 	Text      string          `json:"text,omitempty"`
 	ID        string          `json:"id,omitempty"`
 	Name      string          `json:"name,omitempty"`
 	Input     json.RawMessage `json:"input,omitempty"`
 	ToolUseID string          `json:"tool_use_id,omitempty"`
 	Content   string          `json:"content,omitempty"`
+	// Thinking blocks must go back to the API unchanged, even when the text is empty.
+	Thinking  *string `json:"thinking,omitempty"`
+	Signature string  `json:"signature,omitempty"`
+	Data      string  `json:"data,omitempty"` // redacted_thinking
 }
 
 type Message struct {
@@ -58,7 +62,7 @@ func NewAnthropic(apiKey, model, baseURL string) LLM {
 
 func (a *anthropic) Complete(ctx context.Context, system string, tools []Tool, msgs []Message) (Reply, error) {
 	body, _ := json.Marshal(map[string]any{
-		"model": a.model, "max_tokens": 1024, "system": system, "tools": tools, "messages": msgs,
+		"model": a.model, "max_tokens": 8000, "output_config": map[string]string{"effort": "low"}, "system": system, "tools": tools, "messages": msgs,
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.base+"/v1/messages", bytes.NewReader(body))
 	if err != nil {

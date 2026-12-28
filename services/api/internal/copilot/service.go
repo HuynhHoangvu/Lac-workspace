@@ -163,7 +163,11 @@ func (s *Service) Chat(ctx context.Context, in []ChatMessage) (Result, error) {
 		}
 		if len(uses) == 0 {
 			s.record(ctx, calls, len(seen))
-			return Result{Reply: strings.TrimSpace(text.String()), Sources: sortedSources(seen), ToolCalls: calls}, nil
+			answer := strings.TrimSpace(text.String())
+			if answer == "" { // refused, or cut off before any text
+				answer = "Mình chưa trả lời được câu này. Bạn thử hỏi theo cách khác nhé."
+			}
+			return Result{Reply: answer, Sources: sortedSources(seen), ToolCalls: calls}, nil
 		}
 		results := make([]Block, 0, len(uses))
 		for _, u := range uses {
