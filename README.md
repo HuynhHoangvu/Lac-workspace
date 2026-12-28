@@ -1,41 +1,37 @@
 # Lạc Workspace
 
-A self-hosted workspace for teams: chat, collaborative documents, no-code databases, automations and video meetings in one app. Go API, React web client, runs with Docker Compose.
+An internal workspace for a Vietnamese company, built so that each person opens the home page and sees their own work: approvals waiting for them, today's calendar, tasks, who is away. Chat, documents, approvals, attendance, projects and video meetings share one login, one org chart and one real-time layer. Go API, React web client, runs with Docker Compose.
+
+**Live demo:** https://lac.up.railway.app (sign in as `an.nguyen@alpha-corp.vn` employee, `nam.pham@alpha-corp.vn` head of department, `lan.hoang@alpha-corp.vn` HR, or `owner@lac-demo.vn`; password `password123`). It is demo data and may be reset. Video meetings and the AI assistant are off on the demo because they need paid API keys.
 
 ![Lạc on a phone: home, chat, projects and a Kanban board](.github/assets/mobile.png)
 
 ![Lạc on a desktop](.github/assets/desktop.png)
 
-## What works
+## What I built
 
-Checked end to end on 2026-12-20, with real browsers against the full Docker stack.
+- **Home page by role.** One `GET /home` request builds the page from the modules' own scoped reads, counts included, so an employee, a head of department and HR each see different blocks and never someone else's data. Open screens update through WebSocket without polling.
+- **Org chart and approvals.** Departments with heads, an HR flag, multi-step approval templates (manager, department head, HR, admin, named people), conditions such as "over 5 million needs the admin", stand-ins while someone is away, a processing deadline per template with an overdue reminder, then escalation to the approver's own leaders, and a processing-time report.
+- **Leave from request to timesheet.** An approved leave request lands in the monthly sheet, in the team's away calendar (names and dates only, never the reason) and in HR's report by department. Approved leave can be cancelled or moved, and every view follows.
+- **Attendance.** GPS zones, shifts and holidays, automatic clock-in when the app opens near the office, a rotating signed QR code for the office wall, review of out-of-zone check-ins by heads and HR.
+- **Real-time layer.** One WebSocket per user (over Redis, so it works across API replicas) carries chat and "something changed" topics for approvals, attendance, calendar, projects and automations. Web Push for people who closed the tab.
+- **Collaboration.** Chat with threads and reactions, documents edited by several people at once (Yjs), projects with sub-tasks and a personal "my tasks" view, Base (no-code tables as grid, Kanban or form), OKRs, forms linked to Base, automations with dry run and templates.
+- **Security.** Row-level security on every table (a test fails if a new table lacks it), scoped API keys, signed webhooks that cannot reach internal addresses, two-factor sign-in, audit log.
 
-| Area | What you can do |
-|---|---|
-| Accounts | Register, verify, sign in, see and revoke sessions |
-| Workspaces | Invite people and set roles. Data is isolated between workspaces |
-| Messenger | Direct and group chat over WebSocket, reactions, unread counts |
-| Docs | Several people edit one page at once (Yjs), with named cursors and saved versions |
-| Base | Tables with 13 field types, shown as a grid, Kanban board or form |
-| Automations | Start when a record is created, check conditions, then send a message, call a webhook or create a document |
-| Open platform | Scoped API keys, bots, signed webhooks with retries and a delivery log |
-| Meetings | Video calls in the browser through LiveKit |
-| AI agents | An MCP server that lets an assistant search documents and send messages |
-| On a phone | Every page fits screens from 360 px wide, and the app can be added to the home screen |
+## Status
 
-Two-factor sign-in, departments, scheduled automations and screen sharing are built but were not part of this check. There are also modules for calendar, approvals, attendance, OKRs, projects, slides, forms, files, rooms, webinars and logistics. They store real data but have had less testing.
+Checked end to end on 2026-12-21 against the deployed demo with real browsers and five accounts: every screen opens without page or API errors, and the leave flow (employee sends, head approves, sheet and away list update, a colleague sees only "away") passes. The Go integration tests run on real Postgres and Redis in CI.
+
+Not checked: the interface on a physical phone (only a 390 px emulator), camera QR scan, Web Push delivery to a real device, and the Flutter app in `apps/mobile` (early stage, use the web app on phones).
 
 ## Known limitations
 
-This is a portfolio project, not a hosted product. Before using it with real users, fix these:
+This is a portfolio project, not a hosted product.
 
-- **Roles are not enforced everywhere.** Several modules let any member, including guests, change or delete shared content.
-- **Removing someone does not close connections they already have open.**
-- **API key scopes do not cover every route yet.**
-- **No email is sent.** Verification and invitation links are written to the API log.
-- **When web and API run on different origins, as in Docker Compose**, automation steps cannot be saved from the web, and text typed in the editor does not reach search. Both work through the API.
-- **Not finished:** thread view, joining channels, and filter controls for Base in the web app. AI meeting notes are a fixed template.
-- **The Flutter app in `apps/mobile` has not been released or tested end to end.** Use the web app on phones.
+- **Video meetings need a LiveKit account** and the AI assistant needs an Anthropic key. Without them those two modules answer "not configured".
+- **Email is written to the log** unless you configure SMTP, so verification and invitation links appear in the API log.
+- **Meetings inside the calendar and a single entry point for documents** are built on separate branches and not merged yet.
+- **Web test coverage is low** (8 unit tests). The API is better covered.
 
 ## Quick start
 
@@ -115,9 +111,9 @@ The API is a modular monolith: one binary, with one package per feature under `s
 
 | Suite | Command | Size |
 |---|---|---|
-| API, without a database | `make test` | 23 tests |
-| API, on real Postgres and Redis | See the `api-integration` job in [ci.yml](.github/workflows/ci.yml) | 45 tests |
-| MCP server | `cd services/mcp && pnpm test` | 49 tests |
-| Web | `cd apps/web && pnpm test` | 4 tests |
+| API, on real Postgres and Redis | See the `api-integration` job in [ci.yml](.github/workflows/ci.yml) | about 65 integration tests |
+| API, without a database | `make test` | the rest of about 95 Go tests |
+| MCP server | `cd services/mcp && pnpm test` | server and adversarial tests |
+| Web | `cd apps/web && pnpm test` | 8 tests |
 
-The integration tests cover tenant isolation, sign-in, chat, documents, webhooks and billing limits. They run as a restricted database role, so row-level security is active. Web coverage is still low.
+The integration tests cover tenant isolation, sign-in, chat, documents, webhooks, billing limits, approvals with deadlines and escalation, attendance sheets, the role-based home page and live updates. They run as a restricted database role, so row-level security is active.
