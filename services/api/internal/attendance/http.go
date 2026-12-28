@@ -120,6 +120,7 @@ func (h *handler) routes(r chi.Router) {
 	r.Post("/clock", h.clock)
 	r.Get("/records", h.records)
 	r.Get("/report", h.report)
+	r.Get("/report/departments", h.deptReport)
 	r.Get("/zones", h.zones)
 	r.Post("/zones", h.createZone)
 	r.Patch("/zones/{id}", h.updateZone)
@@ -397,4 +398,13 @@ func (h *handler) away(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.OK(w, list)
+}
+
+func (h *handler) deptReport(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.svc.DepartmentReport(r.Context(), monthParam(r))
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, rows)
 }

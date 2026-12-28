@@ -499,12 +499,13 @@ func (s *Service) checkQR(ctx context.Context, tid, token string, now time.Time)
 	return slot, nil
 }
 
-// Away is one stretch of approved leave, clipped to the asked range. It says only that the
-// person is away: no leave type, reason or request, so any colleague may read it.
+// Away is one stretch of approved leave, clipped to the asked range. It says only who is away
+// and when: no leave type, reason or request, so any colleague may read it.
 type Away struct {
 	UserID string `json:"user_id"`
 	From   string `json:"from"` // inclusive YYYY-MM-DD
 	To     string `json:"to"`
+	Name   string `json:"name"`
 }
 
 const maxAwayDays, maxAwayPeople = 366, 500
@@ -523,8 +524,9 @@ func (s *Service) Away(ctx context.Context, userIDs []string, from, to string) (
 	if userIDs == nil {
 		userIDs = []string{}
 	}
-	rows, err := s.pool.Query(ctx, `SELECT r.applicant_id, GREATEST(r.form_data->>'start_date', $3), LEAST(r.form_data->>'end_date', $4)
-		FROM approval_requests r JOIN approval_definitions d ON d.id = r.definition_id
+	rows, err := s.pool.Query(ctx, `SELECT r.applicant_id, GREATEST(r.form_data->>'start_date', $3), LEAST(r.form_data->>'end_date', $4),
+		       COALESCE(NULLIF(u.display_name, ''), r.applicant_id)
+		FROM approval_requests r JOIN approval_definitions d ON d.id = r.definition_id JOIN users u ON u.id = r.applicant_id
 		WHERE r.tenant_id=$1 AND r.status='approved' AND d.kind='leave'
 		  AND (cardinality($2::text[]) = 0 OR r.applicant_id = ANY($2))
 		  AND r.form_data->>'start_date' <= $4 AND r.form_data->>'end_date' >= $3

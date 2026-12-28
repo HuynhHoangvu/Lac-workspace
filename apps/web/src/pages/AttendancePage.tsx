@@ -3,6 +3,8 @@ import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { Drawer } from "vaul";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
+import { AwayCalendar } from "../components/attendance/AwayCalendar";
+import { DeptReport } from "../components/attendance/DeptReport";
 import { ApiError } from "../lib/api";
 import { useMyAccess } from "../lib/admin";
 import { PendingRow } from "../components/attendance/PendingRow";
@@ -93,7 +95,7 @@ function ClockPage() {
   const now = useNow();
   const { data: today, isLoading } = useToday();
   const clock = useClock();
-  const [tab, setTab] = useState<"today" | "month" | "review" | "setup">("today");
+  const [tab, setTab] = useState<"today" | "month" | "away" | "review" | "dept" | "setup">("today");
   const { reviewer, admin, hr } = useMyAccess();
   const [params, setParams] = useSearchParams();
   const linkedTab = params.get("tab"); // a notification asked for the review list
@@ -261,11 +263,11 @@ function ClockPage() {
           <AutoToggle />
 
           {/* Tabs */}
-          <div className="mt-8 flex rounded-full border border-slate-200 p-1 text-sm">
-            {(["today", "month", ...(reviewer ? ["review"] : []), ...(admin || hr ? ["setup"] : [])] as Array<typeof tab>).map((t) => (
-              <button key={t} type="button" onClick={() => setTab(t)} className="touch-target-row relative flex-1 rounded-full py-1.5 font-medium md:min-h-0">
+          <div className="no-scrollbar mt-8 flex overflow-x-auto rounded-full border border-slate-200 p-1 text-sm">
+            {(["today", "month", "away", ...(reviewer ? ["review", "dept"] : []), ...(admin || hr ? ["setup"] : [])] as Array<typeof tab>).map((t) => (
+              <button key={t} type="button" onClick={() => setTab(t)} className="touch-target-row relative flex-1 shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 font-medium md:min-h-0">
                 {tab === t && <motion.span layoutId="att-tab" className="absolute inset-0 rounded-full bg-black" transition={{ type: "spring", stiffness: 500, damping: 36 }} />}
-                <span className={`relative ${tab === t ? "text-white" : "text-slate-600"}`}>{t === "today" ? "Hôm nay" : t === "month" ? "Tháng này" : t === "review" ? "Cần duyệt" : "Thiết lập"}</span>
+                <span className={`relative ${tab === t ? "text-white" : "text-slate-600"}`}>{t === "today" ? "Hôm nay" : t === "month" ? "Tháng này" : t === "away" ? "Lịch vắng" : t === "review" ? "Cần duyệt" : t === "dept" ? "Theo phòng" : "Thiết lập"}</span>
               </button>
             ))}
           </div>
@@ -276,8 +278,12 @@ function ClockPage() {
                 <TodayList records={records} loading={isLoading} />
               ) : tab === "month" ? (
                 <MonthView />
+              ) : tab === "away" ? (
+                <AwayCalendar />
               ) : tab === "review" ? (
                 <ReviewList />
+              ) : tab === "dept" ? (
+                <DeptReport />
               ) : (
                 <AttendanceSetup />
               )}

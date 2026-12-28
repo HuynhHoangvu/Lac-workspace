@@ -22,6 +22,8 @@ type Notifier interface {
 	Notify(ctx context.Context, tenantID string, userIDs []string, key, typ, title, body, resourceID string, data map[string]any) error
 }
 
+var errNotApproved = errors.New("request is no longer approved")
+
 type Service struct {
 	store  *store
 	notify Notifier
@@ -136,6 +138,9 @@ func (s *Service) CreateDefinition(ctx context.Context, in CreateDefinitionInput
 		Icon: in.Icon, GroupName: in.GroupName, Kind: in.Kind, FormSchema: in.FormSchema, Steps: in.Steps,
 		ApproverType: "manager", ApproverIDs: in.ApproverIDs, Active: true, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
+	if in.SLAHours != nil {
+		d.SLAHours = *in.SLAHours
+	}
 	if d.Icon == "" {
 		d.Icon = "document"
 	}
@@ -161,6 +166,9 @@ func (s *Service) UpdateDefinition(ctx context.Context, defID string, in CreateD
 	if in.Icon != "" {
 		d.Icon = in.Icon
 	}
+	if in.SLAHours != nil {
+		d.SLAHours = *in.SLAHours
+	}
 	if in.Active != nil {
 		d.Active = *in.Active
 	}
@@ -179,6 +187,7 @@ func (s *Service) Requests(ctx context.Context, tab, status string) ([]Request, 
 	}
 	for i := range reqs {
 		reqs[i].CanAct = s.canAct(ctx, reqs[i])
+		markOverdue(&reqs[i])
 	}
 	return reqs, nil
 }
@@ -202,6 +211,7 @@ func (s *Service) loadRequest(ctx context.Context, requestID string) (Request, e
 		return Request{}, wrap(err)
 	}
 	r.CanAct = s.canAct(ctx, r)
+	markOverdue(&r)
 	return r, nil
 }
 
@@ -378,6 +388,10 @@ func (s *Service) CreateRequest(ctx context.Context, in CreateRequestInput) (Req
 	}
 	if len(steps) == 0 { // nobody but the sender could decide: a one-person workspace
 		req.Status = "approved"
+		now := time.Now()
+		req.DecidedAt = &now
+	} else {
+		req.DueAt = s.dueFor(def, req.CreatedAt)
 	}
 	if err := s.store.insertRequest(ctx, req); err != nil {
 		return Request{}, wrap(err)
@@ -434,7 +448,11 @@ func (s *Service) Action(ctx context.Context, requestID string, in ActionInput) 
 		if r.ApplicantID != uid && !s.isAdmin(ctx) {
 			return Request{}, apperr.Forbidden
 		}
-		if err := s.decide(ctx, tid, requestID, "cancelled"); err != nil {
+		if r.Status == "approved" {
+			if err := s.withdrawApproved(ctx, r); err != nil {
+				return Request{}, err
+			}
+		} else if err := s.decide(ctx, tid, requestID, "cancelled"); err != nil {
 			return Request{}, err
 		}
 
@@ -584,4 +602,13 @@ func (s *Service) changed(ctx context.Context, r Request) {
 		people = append(people, admins...)
 	}
 	s.live(ctx, r.TenantID, people, "approval")
+	// Approved or taken-back leave changes who is away: every open home and calendar should hear.
+	if r.Status == "approved" || r.Status == "cancelled" {
+		var kind string
+		if s.store.db.QueryRow(ctx, `SELECT kind FROM approval_definitions WHERE id = $1`, r.DefinitionID).Scan(&kind) == nil && kind == "leave" {
+			if all, err := s.store.activeMembers(ctx, r.TenantID); err == nil {
+				s.live(ctx, r.TenantID, all, "attendance")
+			}
+		}
+	}
 }

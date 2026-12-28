@@ -41,6 +41,7 @@ type Definition struct {
 	Icon         string      `json:"icon"`
 	GroupName    string      `json:"group_name"`
 	Kind         string      `json:"kind"` // "" or "leave"
+	SLAHours     int         `json:"sla_hours"` // hours a step may wait before a reminder; 0 = no deadline
 	FormSchema   []FormField `json:"form_schema"`
 	Steps        []Step      `json:"steps"`
 	ApproverType string      `json:"approver_type"` // legacy, kept for old clients
@@ -64,6 +65,9 @@ type Request struct {
 	StepApprovers  [][]string     `json:"step_approvers"`
 	StepModes      []string       `json:"step_modes"`
 	CanAct         bool           `json:"can_act"`
+	DueAt          *time.Time     `json:"due_at"`     // when the current step is due; nil without a deadline
+	DecidedAt      *time.Time     `json:"decided_at"` // when it was approved, rejected or cancelled
+	Overdue        bool           `json:"overdue"`
 	CreatedAt      time.Time      `json:"created_at"`
 	UpdatedAt      time.Time      `json:"updated_at"`
 	Timeline       []TimelineItem `json:"timeline,omitempty"`
@@ -99,6 +103,7 @@ type CreateDefinitionInput struct {
 	ApproverType string      `json:"approver_type" validate:"omitempty,oneof=admin manager specific_users"`
 	ApproverIDs  []string    `json:"approver_ids"`
 	Active       *bool       `json:"active"`
+	SLAHours     *int        `json:"sla_hours" validate:"omitempty,min=0,max=720"`
 }
 
 type CreateRequestInput struct {

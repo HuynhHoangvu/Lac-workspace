@@ -30,6 +30,7 @@ export type ApprovalDefinition = {
   form_schema: FormField[];
   steps: ApprovalStep[];
   kind: "" | "leave";
+  sla_hours: number; // hours a step may wait before approvers are reminded; 0 = none
   approver_type: "admin" | "manager" | "specific_users";
   approver_ids: string[];
   active: boolean;
@@ -43,7 +44,7 @@ export type TimelineItem = {
   request_id: string;
   actor_id: string;
   actor_name: string;
-  action: "submit" | "approve" | "reject" | "cancel" | "comment";
+  action: "submit" | "approve" | "reject" | "cancel" | "comment" | "remind" | "escalate" | "change";
   comment: string;
   created_at: string;
 };
@@ -62,6 +63,9 @@ export type ApprovalRequest = {
   step_approvers: string[][];
   step_modes?: ("any" | "all")[];
   can_act: boolean;
+  due_at: string | null;
+  decided_at: string | null;
+  overdue: boolean;
   created_at: string;
   updated_at: string;
   timeline?: TimelineItem[];
@@ -143,6 +147,7 @@ export type TemplateInput = {
   kind: "" | "leave";
   form_schema: FormField[];
   steps: ApprovalStep[];
+  sla_hours?: number;
   active?: boolean;
 };
 
@@ -179,5 +184,39 @@ export function useSaveDelegation() {
         ? api(`/approval/delegations/${v.id}`, { method: "DELETE" })
         : api<Delegation>("/approval/delegations", { method: "POST", body: JSON.stringify(v) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["approval", ws, "delegations"] }),
+  });
+}
+
+/** Approved leave moves to other dates: a new request, approved again; the old one is cancelled. */
+export function useChangeLeave() {
+  const ws = useWs();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; start_date: string; end_date: string }) =>
+      api<ApprovalRequest>(`/approval/requests/${id}/change`, { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["approval", ws] }),
+  });
+}
+
+export type ApprovalReportRow = {
+  definition_id: string;
+  name: string;
+  total: number;
+  approved: number;
+  rejected: number;
+  cancelled: number;
+  pending: number;
+  overdue: number;
+  escalated: number;
+  avg_hours: number;
+  longest_pending_hours: number;
+};
+
+export function useApprovalReport(from: string, to: string, enabled: boolean) {
+  const ws = useWs();
+  return useQuery({
+    queryKey: ["approval", ws, "report", from, to],
+    queryFn: async () => (await api<ApprovalReportRow[]>(`/approval/report?from=${from}&to=${to}`)) ?? [],
+    enabled: !!ws && enabled,
   });
 }

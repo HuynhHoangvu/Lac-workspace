@@ -38,6 +38,7 @@ export function TemplateEditor({ template, onClose }: { template: ApprovalDefini
   const [group, setGroup] = useState(template?.group_name ?? "Chung");
   const [desc, setDesc] = useState(template?.description ?? "");
   const [leave, setLeave] = useState(template?.kind === "leave");
+  const [sla, setSla] = useState(String(template?.sla_hours ?? 0));
   const [fields, setFields] = useState<FormField[]>(template?.form_schema ?? []);
   const [steps, setSteps] = useState<ApprovalStep[]>(template?.steps?.length ? template.steps : [{ type: "manager" }]);
   const [err, setErr] = useState("");
@@ -71,7 +72,7 @@ export function TemplateEditor({ template, onClose }: { template: ApprovalDefini
       : fields;
     setErr("");
     save.mutate(
-      { id: template?.id, name: name.trim(), group_name: group.trim() || "Chung", description: desc, kind: leave ? "leave" : "", form_schema: form, steps },
+      { id: template?.id, name: name.trim(), group_name: group.trim() || "Chung", description: desc, kind: leave ? "leave" : "", form_schema: form, steps, sla_hours: Math.max(0, Math.min(720, Math.round(Number(sla) || 0))) },
       { onSuccess: () => { toast.success(template ? "Đã lưu mẫu đơn" : "Đã tạo mẫu đơn"); onClose(); }, onError: (e) => setErr(errMsg(e)) },
     );
   };
@@ -126,6 +127,11 @@ export function TemplateEditor({ template, onClose }: { template: ApprovalDefini
         <label className="flex items-center gap-2 text-xs text-slate-700">
           <input type="checkbox" className="h-4 w-4 rounded border-slate-300" checked={leave} onChange={(e) => setLeave(e.target.checked)} />
           Đây là đơn nghỉ phép (ngày nghỉ được tính vào chấm công)
+        </label>
+        <label className="block">
+          <span className={label}>Hạn xử lý mỗi bước (giờ, 0 là không có hạn)</span>
+          <input className={box} type="number" min={0} max={720} value={sla} onChange={(e) => setSla(e.target.value)} />
+          <span className="mt-1 block text-[11px] text-slate-400">Quá hạn thì người duyệt được nhắc một lần; quá thêm một hạn nữa thì đơn chuyển lên cấp trên của họ.</span>
         </label>
 
         <section>

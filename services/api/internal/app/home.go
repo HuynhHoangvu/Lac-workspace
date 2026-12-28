@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -126,7 +125,7 @@ func (m *homeModule) get(w http.ResponseWriter, r *http.Request) {
 		}
 		to := today.AddDate(0, 0, 7).Format("2006-01-02")
 		if list, err := m.attend.Away(ctx, nil, day, to); ok("attendance.away", err) {
-			out["away"] = m.awayNames(ctx, list, team)
+			out["away"] = m.awayNames(list, team)
 		}
 	}
 
@@ -197,10 +196,30 @@ func (m *homeModule) get(w http.ResponseWriter, r *http.Request) {
 		}
 		if reqs, err := m.approval.Requests(ctx, "pending", "pending"); ok("approval.pending", err) {
 			b := homeBlock{Count: len(reqs), Items: []homeItem{}}
-			for _, q := range reqs[:min(len(reqs), 6)] {
-				b.Items = append(b.Items, homeItem{ID: q.ID, Title: q.Title, Sub: q.ApplicantName + " · " + q.DefinitionName, At: q.CreatedAt})
+			slices.SortStableFunc(reqs, func(a, c approval.Request) int { // overdue first, then oldest
+				switch {
+				case a.Overdue != c.Overdue:
+					if a.Overdue {
+						return -1
+					}
+					return 1
+				}
+				return a.CreatedAt.Compare(c.CreatedAt)
+			})
+			overdue := 0
+			for _, q := range reqs {
+				if q.Overdue {
+					overdue++
+				}
 			}
-			out["approvals"] = b
+			for _, q := range reqs[:min(len(reqs), 6)] {
+				it := homeItem{ID: q.ID, Title: q.Title, Sub: q.ApplicantName + " · " + q.DefinitionName, At: q.CreatedAt}
+				if q.Overdue {
+					it.Flag = "overdue"
+				}
+				b.Items = append(b.Items, it)
+			}
+			out["approvals"] = map[string]any{"count": b.Count, "overdue": overdue, "items": b.Items}
 		}
 	}
 
@@ -236,27 +255,13 @@ func compareStr(a, b string) int {
 
 // awayNames adds display names to the away list. Names are all a colleague learns: no leave
 // type, reason or request (see attendance.Away).
-func (m *homeModule) awayNames(ctx context.Context, list []attendance.Away, team []string) []homeAway {
+func (m *homeModule) awayNames(list []attendance.Away, team []string) []homeAway {
 	out := []homeAway{}
 	if len(list) == 0 {
 		return out
 	}
-	ids := make([]string, 0, len(list))
 	for _, a := range list {
-		ids = append(ids, a.UserID)
-	}
-	names := map[string]string{}
-	if rows, err := m.db.Query(ctx, `SELECT id, COALESCE(NULLIF(display_name, ''), id) FROM users WHERE id = ANY($1)`, ids); err == nil {
-		for rows.Next() {
-			var id, name string
-			if rows.Scan(&id, &name) == nil {
-				names[id] = name
-			}
-		}
-		rows.Close()
-	}
-	for _, a := range list {
-		out = append(out, homeAway{UserID: a.UserID, Name: names[a.UserID], From: a.From, To: a.To, InTeam: slices.Contains(team, a.UserID)})
+		out = append(out, homeAway{UserID: a.UserID, Name: a.Name, From: a.From, To: a.To, InTeam: slices.Contains(team, a.UserID)})
 	}
 	// Own team first, then by start date; cap so the page stays light.
 	slices.SortStableFunc(out, func(a, b homeAway) int {

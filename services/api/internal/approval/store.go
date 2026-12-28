@@ -24,7 +24,7 @@ func newStore(db *pgxpool.Pool) *store {
 
 func (s *store) definitions(ctx context.Context, tenantID string) ([]Definition, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at, steps, kind
+		SELECT id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at, steps, kind, sla_hours
 		FROM approval_definitions
 		WHERE tenant_id = $1 AND active = true
 		ORDER BY group_name, name
@@ -47,7 +47,7 @@ func (s *store) definitions(ctx context.Context, tenantID string) ([]Definition,
 
 func (s *store) definitionByID(ctx context.Context, tenantID, id string) (Definition, error) {
 	d, err := scanDef(s.db.QueryRow(ctx, `
-		SELECT id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at, steps, kind
+		SELECT id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at, steps, kind, sla_hours
 		FROM approval_definitions
 		WHERE tenant_id = $1 AND id = $2
 	`, tenantID, id))
@@ -60,7 +60,7 @@ func (s *store) definitionByID(ctx context.Context, tenantID, id string) (Defini
 func scanDef(row pgx.Row) (Definition, error) {
 	var d Definition
 	var schema, steps []byte
-	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.Description, &d.Icon, &d.GroupName, &schema, &d.ApproverType, &d.ApproverIDs, &d.Active, &d.CreatedAt, &d.UpdatedAt, &steps, &d.Kind)
+	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.Description, &d.Icon, &d.GroupName, &schema, &d.ApproverType, &d.ApproverIDs, &d.Active, &d.CreatedAt, &d.UpdatedAt, &steps, &d.Kind, &d.SLAHours)
 	if err != nil {
 		return Definition{}, err
 	}
@@ -77,8 +77,8 @@ func (s *store) updateDefinition(ctx context.Context, d Definition) error {
 	steps, _ := json.Marshal(d.Steps)
 	tag, err := s.db.Exec(ctx, `
 		UPDATE approval_definitions SET name=$3, description=$4, icon=$5, group_name=$6, form_schema=$7,
-		       steps=$8, kind=$9, active=$10, updated_at=now()
-		WHERE id=$1 AND tenant_id=$2`, d.ID, d.TenantID, d.Name, d.Description, d.Icon, d.GroupName, schema, steps, d.Kind, d.Active)
+		       steps=$8, kind=$9, active=$10, sla_hours=$11, updated_at=now()
+		WHERE id=$1 AND tenant_id=$2`, d.ID, d.TenantID, d.Name, d.Description, d.Icon, d.GroupName, schema, steps, d.Kind, d.Active, d.SLAHours)
 	if err == nil && tag.RowsAffected() == 0 {
 		return apperr.NotFound
 	}
@@ -95,9 +95,9 @@ func (s *store) insertDefinition(ctx context.Context, d Definition) error {
 		d.ApproverIDs = []string{}
 	}
 	_, err = s.db.Exec(ctx, `
-		INSERT INTO approval_definitions (id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at, steps, kind)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-	`, d.ID, d.TenantID, d.Name, d.Description, d.Icon, d.GroupName, schemaBytes, d.ApproverType, d.ApproverIDs, d.Active, d.CreatedAt, d.UpdatedAt, steps, d.Kind)
+		INSERT INTO approval_definitions (id, tenant_id, name, description, icon, group_name, form_schema, approver_type, approver_ids, active, created_at, updated_at, steps, kind, sla_hours)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+	`, d.ID, d.TenantID, d.Name, d.Description, d.Icon, d.GroupName, schemaBytes, d.ApproverType, d.ApproverIDs, d.Active, d.CreatedAt, d.UpdatedAt, steps, d.Kind, d.SLAHours)
 	return err
 }
 
@@ -185,8 +185,40 @@ func (s *store) seedDefaultsIfEmpty(ctx context.Context, tenantID string) error 
 		},
 	}
 
+	defaults = append(defaults,
+		Definition{
+			ID: id.New(), TenantID: tenantID, Name: "Đề nghị mua sắm", Description: "Mua thiết bị, vật tư hoặc dịch vụ; trên 5 triệu cần thêm quản trị duyệt",
+			Icon: "cart", GroupName: "Mua sắm", ApproverType: "admin", ApproverIDs: []string{}, Active: true, SLAHours: 48,
+			FormSchema: []FormField{
+				{ID: "item", Label: "Hàng hóa, dịch vụ cần mua", Type: "text", Required: true},
+				{ID: "quantity", Label: "Số lượng", Type: "number", Required: true},
+				{ID: "amount", Label: "Tổng chi phí dự kiến (VNĐ)", Type: "number", Required: true},
+				{ID: "supplier", Label: "Nhà cung cấp đề xuất", Type: "text"},
+				{ID: "reason", Label: "Lý do mua", Type: "textarea", Required: true},
+			},
+			Steps:     []Step{{Type: "manager"}, {Type: "admin", When: &Condition{Field: "amount", Min: 5000000}}},
+			CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		},
+		Definition{
+			ID: id.New(), TenantID: tenantID, Name: "Đăng ký công tác", Description: "Đi công tác trong nước hoặc nước ngoài",
+			Icon: "plane", GroupName: "Hành chính", ApproverType: "admin", ApproverIDs: []string{}, Active: true, SLAHours: 24,
+			FormSchema: []FormField{
+				{ID: "destination", Label: "Địa điểm công tác", Type: "text", Required: true},
+				{ID: "start_date", Label: "Từ ngày", Type: "date", Required: true},
+				{ID: "end_date", Label: "Đến ngày", Type: "date", Required: true},
+				{ID: "objective", Label: "Mục tiêu chuyến công tác", Type: "textarea", Required: true},
+				{ID: "budget", Label: "Kinh phí dự kiến (VNĐ)", Type: "number"},
+			},
+			CreatedAt: time.Now(), UpdatedAt: time.Now(),
+		},
+	)
 	for _, d := range defaults {
-		d.Steps = []Step{{Type: "manager"}}
+		if d.SLAHours == 0 {
+			d.SLAHours = 48
+		}
+		if len(d.Steps) == 0 {
+			d.Steps = []Step{{Type: "manager"}}
+		}
 		if err := s.insertDefinition(ctx, d); err != nil {
 			return err
 		}
@@ -200,9 +232,9 @@ func (s *store) insertRequest(ctx context.Context, r Request) error {
 		dataBytes = []byte("{}")
 	}
 	_, err = s.db.Exec(ctx, `
-		INSERT INTO approval_requests (id, tenant_id, definition_id, applicant_id, title, form_data, status, current_step, created_at, updated_at, step_approvers, step_modes)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-	`, r.ID, r.TenantID, r.DefinitionID, r.ApplicantID, r.Title, dataBytes, r.Status, r.CurrentStep, r.CreatedAt, r.UpdatedAt, stepsJSON(r.StepApprovers), modesJSON(r.StepModes))
+		INSERT INTO approval_requests (id, tenant_id, definition_id, applicant_id, title, form_data, status, current_step, created_at, updated_at, step_approvers, step_modes, due_at, decided_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`, r.ID, r.TenantID, r.DefinitionID, r.ApplicantID, r.Title, dataBytes, r.Status, r.CurrentStep, r.CreatedAt, r.UpdatedAt, stepsJSON(r.StepApprovers), modesJSON(r.StepModes), r.DueAt, r.DecidedAt)
 	return err
 }
 
@@ -211,13 +243,13 @@ func (s *store) requestByID(ctx context.Context, tenantID, id string) (Request, 
 	var dataBytes, stepBytes, modeBytes []byte
 	err := s.db.QueryRow(ctx, `
 		SELECT req.id, req.tenant_id, req.definition_id, def.name, req.applicant_id, COALESCE(u.display_name, req.applicant_id),
-		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at, req.step_approvers, req.step_modes
+		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at, req.step_approvers, req.step_modes, req.due_at, req.decided_at
 		FROM approval_requests req
 		JOIN approval_definitions def ON def.id = req.definition_id
 		JOIN users u ON u.id = req.applicant_id
 		WHERE req.tenant_id = $1 AND req.id = $2
 	`, tenantID, id).Scan(&r.ID, &r.TenantID, &r.DefinitionID, &r.DefinitionName, &r.ApplicantID, &r.ApplicantName,
-		&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt, &stepBytes, &modeBytes)
+		&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt, &stepBytes, &modeBytes, &r.DueAt, &r.DecidedAt)
 	_ = json.Unmarshal(stepBytes, &r.StepApprovers)
 	_ = json.Unmarshal(modeBytes, &r.StepModes)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -238,7 +270,7 @@ func (s *store) requestByID(ctx context.Context, tenantID, id string) (Request, 
 func (s *store) requests(ctx context.Context, tenantID, applicantID string, status string, tab string, isAdmin bool) ([]Request, error) {
 	query := `
 		SELECT req.id, req.tenant_id, req.definition_id, def.name, req.applicant_id, COALESCE(u.display_name, req.applicant_id),
-		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at, req.step_approvers, req.step_modes
+		       req.title, req.form_data, req.status, req.current_step, req.created_at, req.updated_at, req.step_approvers, req.step_modes, req.due_at, req.decided_at
 		FROM approval_requests req
 		JOIN approval_definitions def ON def.id = req.definition_id
 		JOIN users u ON u.id = req.applicant_id
@@ -281,7 +313,7 @@ func (s *store) requests(ctx context.Context, tenantID, applicantID string, stat
 		var r Request
 		var dataBytes, stepBytes, modeBytes []byte
 		if err := rows.Scan(&r.ID, &r.TenantID, &r.DefinitionID, &r.DefinitionName, &r.ApplicantID, &r.ApplicantName,
-			&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt, &stepBytes, &modeBytes); err != nil {
+			&r.Title, &dataBytes, &r.Status, &r.CurrentStep, &r.CreatedAt, &r.UpdatedAt, &stepBytes, &modeBytes, &r.DueAt, &r.DecidedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(stepBytes, &r.StepApprovers)
@@ -303,8 +335,9 @@ func (s *store) insertTimeline(ctx context.Context, item TimelineItem) error {
 // advance moves a pending request from step cur to cur+1, exactly once.
 func (s *store) advance(ctx context.Context, tenantID, id string, cur int) (bool, error) {
 	tag, err := s.db.Exec(ctx, `
-		UPDATE approval_requests SET current_step = current_step + 1, updated_at = now()
-		WHERE id = $1 AND tenant_id = $2 AND status = 'pending' AND current_step = $3`, id, tenantID, cur)
+		UPDATE approval_requests r SET current_step = current_step + 1, updated_at = now(), reminded_at = NULL, escalated_at = NULL,
+		       due_at = (SELECT CASE WHEN d.sla_hours > 0 THEN now() + make_interval(hours => d.sla_hours) END FROM approval_definitions d WHERE d.id = r.definition_id)
+		WHERE r.id = $1 AND r.tenant_id = $2 AND r.status = 'pending' AND r.current_step = $3`, id, tenantID, cur)
 	return err == nil && tag.RowsAffected() == 1, err
 }
 
@@ -381,9 +414,11 @@ func (s *store) vote(ctx context.Context, tenantID, requestID string, step, tota
 	}
 	done := n >= len(required)
 	if done {
-		q := `UPDATE approval_requests SET current_step = current_step + 1, updated_at = now() WHERE id = $1`
+		q := `UPDATE approval_requests r SET current_step = current_step + 1, updated_at = now(), reminded_at = NULL, escalated_at = NULL,
+		       due_at = (SELECT CASE WHEN d.sla_hours > 0 THEN now() + make_interval(hours => d.sla_hours) END FROM approval_definitions d WHERE d.id = r.definition_id)
+		      WHERE r.id = $1`
 		if step >= total {
-			q = `UPDATE approval_requests SET status = 'approved', updated_at = now() WHERE id = $1`
+			q = `UPDATE approval_requests SET status = 'approved', updated_at = now(), decided_at = now(), due_at = NULL WHERE id = $1`
 		}
 		if _, err := tx.Exec(ctx, q, requestID); err != nil {
 			return false, err
@@ -412,7 +447,7 @@ func stepsJSON(v [][]string) []byte {
 
 func (s *store) transitionFromPending(ctx context.Context, tenantID, id, status string) (bool, error) {
 	tag, err := s.db.Exec(ctx, `
-		UPDATE approval_requests SET status = $3, updated_at = now()
+		UPDATE approval_requests SET status = $3, updated_at = now(), decided_at = now(), due_at = NULL
 		WHERE id = $1 AND tenant_id = $2 AND status = 'pending'
 	`, id, tenantID, status)
 	return err == nil && tag.RowsAffected() == 1, err
@@ -446,6 +481,14 @@ func (s *store) timelineForRequest(ctx context.Context, tenantID, requestID stri
 func (s *store) standIns(ctx context.Context, tenantID string, userIDs []string) ([]string, error) {
 	rows, err := s.db.Query(ctx, `SELECT delegate_id FROM approval_delegations
 		WHERE tenant_id = $1 AND user_id = ANY($2) AND (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN from_date AND to_date`, tenantID, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (s *store) activeMembers(ctx context.Context, tenantID string) ([]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT user_id FROM memberships WHERE tenant_id = $1 AND status = 'active'`, tenantID)
 	if err != nil {
 		return nil, err
 	}

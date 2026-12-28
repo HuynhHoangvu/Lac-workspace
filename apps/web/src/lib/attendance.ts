@@ -229,7 +229,7 @@ export function useDeleteHoliday() {
 }
 
 /** Who is on approved leave in [from, to] (inclusive dates); dates only, readable by any colleague. */
-export type Away = { user_id: string; from: string; to: string };
+export type Away = { user_id: string; name: string; from: string; to: string };
 export function useAway(from: string, to: string, userIds: string[] = []) {
   const ws = useWs();
   return useQuery({
@@ -326,3 +326,27 @@ export async function photoUrl(fileId: string): Promise<string> {
 }
 
 export const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+
+export type DeptPerson = {
+  user_id: string;
+  name: string;
+  days_worked: number;
+  late: number;
+  early: number;
+  leave_days: number;
+  absent: number;
+  missing_clock: number;
+  outside_zone: number;
+  pending: number;
+};
+export type DeptLine = { dept_id: string; name: string; people: DeptPerson[]; total: DeptPerson };
+
+/** The month's sheet rolled up by department (HR and admins: everyone; heads: their people). */
+export function useDeptReport(month: string, enabled: boolean) {
+  const ws = useWs();
+  return useQuery({
+    queryKey: ["attendance", ws, "dept-report", month],
+    queryFn: async () => (await api<DeptLine[]>(`/attendance/report/departments?month=${month}`)) ?? [],
+    enabled: !!ws && enabled,
+  });
+}

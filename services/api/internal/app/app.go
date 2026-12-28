@@ -148,6 +148,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 	})
 	go attendanceSvc.RunReminders(ctx, 5*time.Minute)
 	approvalSvc := approval.New(approval.Deps{DB: d.DB, Notifier: approvalNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed, Bus: bus})
+	go approvalSvc.RunSLA(ctx, 10*time.Minute)
 	formsSvc := forms.New(forms.Deps{DB: d.DB, Notifier: formsNotifier{notificationsSvc}, Tables: formsTables{actions}, Bus: bus})
 	minutesSvc := minutes.New(minutes.Deps{DB: d.DB})
 	okrSvc := okr.New(okr.Deps{DB: d.DB, Notifier: okrNotifier{notificationsSvc}})

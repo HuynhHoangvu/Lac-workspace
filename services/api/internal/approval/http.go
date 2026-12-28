@@ -2,6 +2,7 @@ package approval
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -21,6 +22,8 @@ func (h *handler) routes(r chi.Router) {
 	r.Post("/requests", h.createRequest)
 	r.Get("/requests/{id}", h.requestByID)
 	r.Post("/requests/{id}/action", h.action)
+	r.Post("/requests/{id}/change", h.change)
+	r.Get("/report", h.report)
 }
 
 func (h *handler) definitions(w http.ResponseWriter, r *http.Request) {
@@ -142,4 +145,39 @@ func (h *handler) deleteDelegation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.NoContent(w)
+}
+
+func (h *handler) change(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		StartDate string `json:"start_date" validate:"required"`
+		EndDate   string `json:"end_date" validate:"required"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	req, err := h.svc.ChangeLeave(r.Context(), chi.URLParam(r, "id"), in.StartDate, in.EndDate)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.Created(w, req)
+}
+
+func (h *handler) report(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	to := q.Get("to")
+	if to == "" {
+		to = time.Now().In(vn()).Format("2006-01-02")
+	}
+	from := q.Get("from")
+	if from == "" {
+		from = time.Now().In(vn()).AddDate(0, 0, -29).Format("2006-01-02")
+	}
+	rows, err := h.svc.Report(r.Context(), from, to)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, rows)
 }

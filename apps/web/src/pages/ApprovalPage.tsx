@@ -15,6 +15,7 @@ import {
   useApprovalRequest,
   useCreateApprovalRequest,
   useApprovalAction,
+  useChangeLeave,
   type ApprovalDefinition,
   type ApprovalRequest,
   type FormField,
@@ -25,8 +26,9 @@ import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useMembers } from "../lib/workspaceAdmin";
 import { TemplateEditor } from "../components/approval/TemplateEditor";
 import { DelegationDialog } from "../components/approval/DelegationDialog";
+import { ApprovalReport } from "../components/approval/ApprovalReport";
 
-type TabType = "to_review" | "mine" | "templates" | "all";
+type TabType = "to_review" | "mine" | "templates" | "all" | "report";
 
 export function ApprovalPage() {
   const { me } = useAuth();
@@ -44,12 +46,12 @@ export function ApprovalPage() {
   const [selectedDefId, setSelectedDefId] = useState<string | null>(null);
   const [editing, setEditing] = useState<ApprovalDefinition | "new" | null>(null);
   const [delegating, setDelegating] = useState(false);
-  const { admin } = useMyAccess();
+  const { admin, reviewer } = useMyAccess();
 
   // Queries
   const { data: rawDefs, isLoading: defsLoading } = useApprovalDefinitions();
   const { data: rawReqs, isLoading: reqsLoading } = useApprovalRequests(
-    tab === "templates" ? "mine" : tab,
+    tab === "templates" || tab === "report" ? "mine" : tab,
     statusFilter || undefined
   );
   const definitions = useMemo(() => rawDefs ?? [], [rawDefs]);
@@ -213,10 +215,22 @@ export function ApprovalPage() {
             >
               <span>Tất cả</span>
             </button>}
+
+            {reviewer && <button
+              type="button"
+              onClick={() => setTab("report")}
+              className={`touch-target-row flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-medium transition-colors motion-reduce:transition-none md:min-h-0 ${
+                tab === "report"
+                  ? "bg-black text-white"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              }`}
+            >
+              <span>Báo cáo</span>
+            </button>}
           </div>
 
           {/* Search box */}
-          {tab !== "templates" && (
+          {tab !== "templates" && tab !== "report" && (
             <div className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 transition-all motion-reduce:transition-none focus-within:border-black focus-within:bg-white sm:w-auto">
               <IconSearch className="h-3.5 w-3.5 shrink-0 text-slate-400" />
               <input
@@ -231,7 +245,7 @@ export function ApprovalPage() {
         </div>
 
         {/* Status Filter Pills (when viewing requests) */}
-        {tab !== "templates" && (
+        {tab !== "templates" && tab !== "report" && (
           <div className="no-scrollbar mt-4 flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
             {[
               { id: "", label: "Tất cả trạng thái" },
@@ -257,7 +271,9 @@ export function ApprovalPage() {
         )}
 
         {/* Tab 1, 2, 4: Requests List */}
-        {tab !== "templates" ? (
+        {tab === "report" ? (
+          <ApprovalReport />
+        ) : tab !== "templates" ? (
           <div className="mt-4">
             {reqsLoading ? (
               <div className="flex h-48 items-center justify-center rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-400">
@@ -317,6 +333,7 @@ export function ApprovalPage() {
 
                     <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
                       <StatusBadge status={r.status} />
+                      {r.overdue && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-600">Quá hạn</span>}
 
                       {tab === "to_review" && r.can_act && (
                         <div
@@ -743,6 +760,7 @@ function RequestDetailModal({
   onAction: (id: string, action: "approve" | "reject" | "cancel", comment?: string) => void;
 }) {
   const [comment, setComment] = useState("");
+  const [changing, setChanging] = useState(false);
 
   if (isLoading || !request) {
     return (
@@ -756,6 +774,8 @@ function RequestDetailModal({
 
   const isApplicant = request.applicant_id === currentUserId;
   const isPending = request.status === "pending";
+  const today = new Date().toISOString().slice(0, 10);
+  const leaveLive = definition?.kind === "leave" && isApplicant && request.status === "approved" && String(request.form_data.end_date ?? "") >= today;
 
   return (
     <Modal
@@ -780,7 +800,24 @@ function RequestDetailModal({
         </span>
       }
       footer={
-        isPending ? (
+        leaveLive ? (
+          <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={() => onAction(request.id, "cancel", comment)}
+              className="touch-target-row w-full rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-600 hover:bg-red-100 sm:w-auto md:min-h-0"
+            >
+              Hủy đơn nghỉ đã duyệt
+            </button>
+            <button
+              type="button"
+              onClick={() => setChanging(true)}
+              className="touch-target-row w-full rounded-xl bg-black px-5 py-2 text-xs font-semibold text-white hover:bg-slate-800 sm:w-auto md:min-h-0"
+            >
+              Đổi ngày nghỉ
+            </button>
+          </div>
+        ) : isPending ? (
           <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               {isApplicant && (
@@ -838,6 +875,13 @@ function RequestDetailModal({
           )}
         </div>
 
+        {isPending && request.due_at && (
+          <p className={`rounded-xl px-3 py-2 text-xs ${request.overdue ? "bg-red-50 text-red-700" : "bg-slate-50 text-slate-600"}`}>
+            {request.overdue ? "Đã quá hạn xử lý từ " : "Hạn xử lý bước này: "}
+            {new Date(request.due_at).toLocaleString("vi-VN")}
+          </p>
+        )}
+
         <StepProgress request={request} />
 
         {/* Timeline */}
@@ -855,7 +899,7 @@ function RequestDetailModal({
                   <div className="min-w-0 flex-1 rounded-xl bg-slate-50 p-3 border border-slate-100">
                     <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
                       <span className="font-semibold text-slate-800">
-                        {item.actor_name || item.actor_id}
+                        {item.action === "remind" || item.action === "escalate" ? "Hệ thống" : item.actor_name || item.actor_id}
                       </span>
                       <span className="text-slate-400">
                         {new Date(item.created_at).toLocaleString("vi-VN")}
@@ -870,6 +914,12 @@ function RequestDetailModal({
                         ? "Đã từ chối đơn"
                         : item.action === "cancel"
                         ? "Đã hủy đơn"
+                        : item.action === "remind"
+                        ? "Nhắc quá hạn xử lý"
+                        : item.action === "escalate"
+                        ? "Chuyển lên cấp trên của người duyệt"
+                        : item.action === "change"
+                        ? "Đổi ngày nghỉ"
                         : item.action}
                       {item.comment && ` • "${item.comment}"`}
                     </p>
@@ -897,6 +947,57 @@ function RequestDetailModal({
             />
           </div>
         )}
+      </div>
+      {changing && <ChangeLeaveDialog request={request} onClose={() => setChanging(false)} />}
+    </Modal>
+  );
+}
+
+function ChangeLeaveDialog({ request, onClose }: { request: ApprovalRequest; onClose: () => void }) {
+  const change = useChangeLeave();
+  const [from, setFrom] = useState(String(request.form_data.start_date ?? ""));
+  const [to, setTo] = useState(String(request.form_data.end_date ?? ""));
+  const bad = !from || !to || to < from;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="md"
+      title="Đổi ngày nghỉ"
+      description="Ngày mới cần được duyệt lại. Đơn cũ chỉ bị hủy khi đơn mới đã gửi được."
+      footer={
+        <>
+          <button type="button" className="touch-target-row rounded-xl px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 md:min-h-0" onClick={onClose}>
+            Đóng
+          </button>
+          <button
+            type="button"
+            disabled={bad || change.isPending}
+            className="touch-target-row rounded-xl bg-black px-5 py-2 text-xs font-semibold text-white disabled:opacity-50 md:min-h-0"
+            onClick={() =>
+              change.mutate(
+                { id: request.id, start_date: from, end_date: to },
+                {
+                  onSuccess: () => { toast.success("Đã gửi đơn ngày mới, chờ duyệt."); onClose(); },
+                  onError: (e) => toast.error((e as { message?: string }).message || "Không đổi được ngày nghỉ."),
+                },
+              )
+            }
+          >
+            {change.isPending ? "Đang gửi…" : "Gửi đơn ngày mới"}
+          </button>
+        </>
+      }
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-xs font-medium text-slate-600">
+          Từ ngày
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="input-mobile-safe mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-black" />
+        </label>
+        <label className="block text-xs font-medium text-slate-600">
+          Đến ngày
+          <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className="input-mobile-safe mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-black" />
+        </label>
       </div>
     </Modal>
   );
