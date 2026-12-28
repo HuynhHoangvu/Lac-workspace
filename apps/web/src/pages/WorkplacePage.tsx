@@ -14,7 +14,6 @@ import {
   IconForms,
   IconMinutes,
   IconOkr,
-  IconSlides,
   IconMeegle,
   IconRadio,
   IconRooms,
@@ -24,8 +23,6 @@ import {
   IconMessage,
   IconSearch,
   IconWorkflow,
-  IconArchive,
-  IconFolder,
   IconArrowRight,
 } from "../components/Icons";
 
@@ -46,10 +43,7 @@ const apps: App[] = [
   { to: "/meetings", name: "Họp video", desc: "Họp video, chia sẻ màn hình", icon: IconMeetings, product: "meetings", group: "Lịch và họp" },
   { to: "/rooms", name: "Đặt phòng họp", desc: "Phòng họp, thiết bị và lịch phòng", icon: IconRooms, product: "rooms", group: "Lịch và họp" },
   { to: "/minutes", name: "Biên bản họp", desc: "Ghi chép và tóm tắt cuộc họp", icon: IconMinutes, product: "minutes", group: "Lịch và họp" },
-  { to: "/docs", name: "Tài liệu", desc: "Tài liệu và kho tri thức cộng tác", icon: IconDocs, product: "docs", group: "Tài liệu" },
-  { to: "/drive", name: "Kho tệp", desc: "Thư mục và tệp tới 1 GB", icon: IconFolder, group: "Tài liệu" },
-  { to: "/slides", name: "Trình chiếu", desc: "Thuyết trình trực quan", icon: IconSlides, product: "slides", group: "Tài liệu" },
-  { to: "/records", name: "Hồ sơ văn phòng", desc: "Tủ hồ sơ số, lưu trữ văn thư", icon: IconArchive, product: "records", group: "Tài liệu" },
+  { to: "/docs", name: "Tài liệu", desc: "Tài liệu, tệp, trình chiếu và hồ sơ ở một nơi", icon: IconDocs, product: "docs", group: "Tài liệu" },
   { to: "/meegle", name: "Dự án", desc: "Kanban, sprint và nhiệm vụ", icon: IconMeegle, product: "meegle", group: "Công việc" },
   { to: "/base", name: "Bảng dữ liệu", desc: "Bảng, Kanban, biểu mẫu", icon: IconBase, product: "base", group: "Công việc" },
   { to: "/forms", name: "Biểu mẫu", desc: "Khảo sát, thu thập ý kiến", icon: IconForms, product: "forms", group: "Công việc" },

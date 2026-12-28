@@ -61,6 +61,8 @@ func (m *module) Routes(r chi.Router) {
 		g.Put("/documents/{docID}/content", m.h.saveContent)
 		g.Post("/documents/{docID}/permissions", m.h.grant)
 		g.Post("/documents/{docID}/collab-token", m.h.collabToken)
+		g.Get("/documents/{docID}/versions", m.h.listVersions)
+		g.Get("/documents/{docID}/versions/{versionID}", m.h.versionState)
 
 		g.Get("/search", m.h.search)
 	})

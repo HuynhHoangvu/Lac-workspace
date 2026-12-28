@@ -2,9 +2,8 @@
 // collaborative editing via the realtime sidecar, and Postgres full-text search
 // (blueprint §13-16, §20).
 //
-// Access model: a document is either 'workspace' (every member reads; MEMBER+
-// writes) or 'private' (creator + workspace admins + explicit grants only).
-// Explicit grants live in resource_permissions (resource_type='document').
+// Access model: shared/doctree (view, comment, edit, manage, inherited from the folders and pages
+// above). 'private' documents are closed to everyone without a grant, company admins included.
 package docs
 
 import (
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/doctree"
 	"github.com/lark-platform/api/shared/events"
 	"github.com/lark-platform/api/shared/id"
 	"github.com/lark-platform/api/shared/kv"
@@ -31,33 +31,14 @@ type Service struct {
 
 // ── access control ────────────────────────────────────────────────────────
 
-func isWorkspaceAdmin(role string) bool { return role == "OWNER" || role == "ADMIN" }
+// level is the caller's level on the document (doctree.None..Manage), from the shared tree rule.
+func (s *Service) level(ctx context.Context, d Document) (int, error) {
+	return doctree.Level(ctx, s.store.db, "document", d.ID)
+}
 
 func (s *Service) access(ctx context.Context, d Document) (canRead, canWrite bool, err error) {
-	me := reqctx.UserID(ctx)
-	role := ""
-	if t, ok := reqctx.TenantFrom(ctx); ok {
-		role = t.Role
-	}
-	if isWorkspaceAdmin(role) || d.CreatedBy == me {
-		return true, true, nil
-	}
-	grant, err := s.store.explicitGrant(ctx, d.TenantID, d.ID, me)
-	if err != nil {
-		return false, false, err
-	}
-	if grant == "deny" {
-		return false, false, nil
-	}
-	if grant == "write" {
-		return true, true, nil
-	}
-	if d.Visibility == "workspace" {
-		// every member reads; MEMBER writes; GUEST is read-only
-		return true, role == "MEMBER", nil
-	}
-	// private: only an explicit read grant gets you in
-	return grant == "read", false, nil
+	n, err := s.level(ctx, d)
+	return n >= doctree.View, n >= doctree.Edit, err
 }
 
 func (s *Service) loadForRead(ctx context.Context, docID string) (Document, error) {
@@ -110,6 +91,7 @@ type CreateDocInput struct {
 	Icon       *string
 	SpaceID    *string
 	ParentID   *string
+	FolderID   *string
 	Visibility string
 }
 
@@ -117,17 +99,26 @@ func (s *Service) CreateDocument(ctx context.Context, in CreateDocInput) (Docume
 	if err := tenantref.CheckOpt(ctx, s.store.db, tenantref.WikiSpaces, reqctx.TenantID(ctx), in.SpaceID); err != nil {
 		return Document{}, apperr.BadRequest.WithFields(map[string]any{"space_id": "not found"})
 	}
+	// A new page under a page, or in a folder, needs edit rights there.
 	if in.ParentID != nil {
-		if _, err := s.loadForRead(ctx, *in.ParentID); err != nil {
-			return Document{}, apperr.BadRequest.WithFields(map[string]any{"parent_id": "not found"})
+		if _, err := doctree.Require(ctx, s.store.db, "document", *in.ParentID, doctree.Edit); err != nil {
+			return Document{}, err
 		}
+		in.FolderID = nil
+	}
+	if in.FolderID != nil && *in.FolderID != "" {
+		if _, err := doctree.Require(ctx, s.store.db, "folder", *in.FolderID, doctree.Edit); err != nil {
+			return Document{}, err
+		}
+	} else {
+		in.FolderID = nil
 	}
 	vis := in.Visibility
 	if vis != "private" {
 		vis = "workspace"
 	}
 	d, err := s.store.createDocument(ctx, Document{
-		TenantID: reqctx.TenantID(ctx), SpaceID: in.SpaceID, ParentID: in.ParentID,
+		TenantID: reqctx.TenantID(ctx), SpaceID: in.SpaceID, ParentID: in.ParentID, FolderID: in.FolderID,
 		Title: strings.TrimSpace(in.Title), Icon: in.Icon, Visibility: vis,
 		CreatedBy: reqctx.UserID(ctx),
 	})
@@ -142,6 +133,16 @@ func (s *Service) CreateDocument(ctx context.Context, in CreateDocInput) (Docume
 
 func (s *Service) GetDocument(ctx context.Context, docID string) (Document, error) {
 	return s.loadForRead(ctx, docID)
+}
+
+// GetDocumentWithLevel also says how far the caller may go, so screens can hide what they cannot do.
+func (s *Service) GetDocumentWithLevel(ctx context.Context, docID string) (Document, int, error) {
+	d, err := s.loadForRead(ctx, docID)
+	if err != nil {
+		return Document{}, 0, err
+	}
+	n, err := s.level(ctx, d)
+	return d, n, err
 }
 
 // ListTree returns every document in a space (or the personal top level when
@@ -176,15 +177,12 @@ func (s *Service) UpdateDocument(ctx context.Context, docID string, in UpdateDoc
 		return Document{}, err
 	}
 	vis := d.Visibility
-	if in.Visibility == "workspace" || in.Visibility == "private" {
-		// only the creator or a workspace admin may change visibility
-		role := ""
-		if t, ok := reqctx.TenantFrom(ctx); ok {
-			role = t.Role
+	if (in.Visibility == "workspace" || in.Visibility == "private") && in.Visibility != vis {
+		// who reaches the document is a manage-level change
+		if _, err := doctree.Require(ctx, s.store.db, "document", docID, doctree.Manage); err != nil {
+			return Document{}, err
 		}
-		if d.CreatedBy == reqctx.UserID(ctx) || isWorkspaceAdmin(role) {
-			vis = in.Visibility
-		}
+		vis = in.Visibility
 	}
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
@@ -203,29 +201,27 @@ func (s *Service) SaveContent(ctx context.Context, docID, text string, ydoc []by
 	return s.store.saveContent(ctx, d.TenantID, docID, text, ydoc, reqctx.UserID(ctx))
 }
 
+// ArchiveDocument moves the document to the trash (manage level).
 func (s *Service) ArchiveDocument(ctx context.Context, docID string) error {
-	if _, err := s.loadForWrite(ctx, docID); err != nil {
+	if _, err := doctree.Require(ctx, s.store.db, "document", docID, doctree.Manage); err != nil {
 		return err
 	}
 	return s.store.archive(ctx, reqctx.TenantID(ctx), docID)
 }
 
+// Grant is the older single-person share call; read and write are view and edit.
 func (s *Service) Grant(ctx context.Context, docID, subjectUserID, action string) error {
-	if action != "read" && action != "write" {
-		return apperr.Validation.WithFields(map[string]any{"action": "read|write"})
+	level := map[string]string{"read": "view", "write": "edit"}[action]
+	if level == "" {
+		if _, ok := doctree.Parse(action); !ok {
+			return apperr.Validation.WithFields(map[string]any{"action": "view|comment|edit|manage"})
+		}
+		level = action
 	}
-	d, err := s.store.documentByID(ctx, reqctx.TenantID(ctx), docID)
-	if err != nil {
+	if _, err := doctree.Require(ctx, s.store.db, "document", docID, doctree.Manage); err != nil {
 		return err
 	}
-	role := ""
-	if t, ok := reqctx.TenantFrom(ctx); ok {
-		role = t.Role
-	}
-	if d.CreatedBy != reqctx.UserID(ctx) && !isWorkspaceAdmin(role) {
-		return apperr.Forbidden
-	}
-	return s.store.grant(ctx, d.TenantID, docID, subjectUserID, action)
+	return s.store.grant(ctx, reqctx.TenantID(ctx), docID, subjectUserID, level)
 }
 
 func (s *Service) Search(ctx context.Context, query string, limit int) ([]SearchHit, error) {
@@ -236,28 +232,35 @@ func (s *Service) Search(ctx context.Context, query string, limit int) ([]Search
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
-	role := ""
-	if t, ok := reqctx.TenantFrom(ctx); ok {
-		role = t.Role
-	}
-	hits, err := s.store.search(ctx, reqctx.TenantID(ctx), reqctx.UserID(ctx), query, isWorkspaceAdmin(role), limit)
-	if err != nil {
+	t, _ := reqctx.TenantFrom(ctx)
+	// The filter is doc_level itself, the same rule as opening the document, so search cannot
+	// show text the caller may not open.
+	return s.store.search(ctx, t.ID, reqctx.UserID(ctx), t.Role, query, limit)
+}
+
+// Version is one saved snapshot of a document.
+type Version struct {
+	ID        string
+	SavedBy   *string
+	SavedName string
+	CreatedAt time.Time
+}
+
+// Versions lists recent snapshots; history is for people who may edit.
+func (s *Service) Versions(ctx context.Context, docID string) ([]Version, error) {
+	if _, err := doctree.Require(ctx, s.store.db, "document", docID, doctree.Edit); err != nil {
 		return nil, err
 	}
-	// The SQL is only a coarse pre-filter. access() is the single source of truth for "may this
-	// user read this document" (it honours explicit deny), so every hit goes through it; otherwise
-	// search would show text the user cannot open.
-	out := hits[:0]
-	for _, h := range hits {
-		ok, _, aerr := s.access(ctx, h.Document)
-		if aerr != nil {
-			return nil, apperr.Internal.WithCause(aerr)
-		}
-		if ok {
-			out = append(out, h)
-		}
+	return s.store.versions(ctx, reqctx.TenantID(ctx), docID)
+}
+
+// VersionState returns one snapshot's Yjs state. Restoring happens in the editor, which writes the
+// old content as a new change, so open editors and the realtime sidecar stay in step.
+func (s *Service) VersionState(ctx context.Context, docID, versionID string) ([]byte, error) {
+	if _, err := doctree.Require(ctx, s.store.db, "document", docID, doctree.Edit); err != nil {
+		return nil, err
 	}
-	return out, nil
+	return s.store.versionState(ctx, reqctx.TenantID(ctx), docID, versionID)
 }
 
 // ── collab tokens (handed to the realtime sidecar by the browser) ──────────

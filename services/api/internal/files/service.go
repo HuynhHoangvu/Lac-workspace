@@ -13,6 +13,7 @@ import (
 
 	"github.com/lark-platform/api/infrastructure/storage"
 	"github.com/lark-platform/api/shared/apperr"
+	"github.com/lark-platform/api/shared/doctree"
 	"github.com/lark-platform/api/shared/fileaccess"
 	"github.com/lark-platform/api/shared/id"
 	"github.com/lark-platform/api/shared/ownership"
@@ -94,7 +95,7 @@ func (s *Service) CreatePendingUpload(ctx context.Context, filename, contentType
 	tenantID := reqctx.TenantID(ctx)
 	var fPtr *string
 	if strings.TrimSpace(folderID) != "" {
-		if _, err := s.store.getFolder(ctx, tenantID, folderID); err != nil {
+		if _, err := doctree.Require(ctx, s.store.db, "folder", folderID, doctree.Edit); err != nil {
 			return PendingUpload{}, err
 		}
 		fPtr = &folderID
@@ -195,6 +196,9 @@ func (s *Service) ListDrive(ctx context.Context, folderID, search string) (Drive
 	var breadcrumbs []Folder
 
 	if strings.TrimSpace(folderID) != "" {
+		if _, err := doctree.Require(ctx, s.store.db, "folder", folderID, doctree.View); err != nil {
+			return DriveListing{}, err
+		}
 		fPtr = &folderID
 		curID := folderID
 		for depth := 0; depth < 25; depth++ {
@@ -210,15 +214,16 @@ func (s *Service) ListDrive(ctx context.Context, folderID, search string) (Drive
 		}
 	}
 
-	folders, err := s.store.listFolders(ctx, tenantID, fPtr, strings.TrimSpace(search))
+	t, _ := reqctx.TenantFrom(ctx)
+	folders, err := s.store.listFolders(ctx, tenantID, reqctx.UserID(ctx), t.Role, fPtr, strings.TrimSpace(search))
 	if err != nil {
 		return DriveListing{}, apperr.Internal.WithCause(err)
 	}
-	files, err := s.store.listFiles(ctx, tenantID, reqctx.UserID(ctx), fPtr, strings.TrimSpace(search))
+	files, err := s.store.listFiles(ctx, tenantID, reqctx.UserID(ctx), t.Role, fPtr, strings.TrimSpace(search))
 	if err != nil {
 		return DriveListing{}, apperr.Internal.WithCause(err)
 	}
-	stats, err := s.store.stats(ctx, tenantID, reqctx.UserID(ctx))
+	stats, err := s.store.stats(ctx, tenantID, reqctx.UserID(ctx), t.Role)
 	if err != nil {
 		return DriveListing{}, apperr.Internal.WithCause(err)
 	}
@@ -234,7 +239,7 @@ func (s *Service) CreateFolder(ctx context.Context, parentID, name string) (Fold
 	tenantID := reqctx.TenantID(ctx)
 	var pPtr *string
 	if strings.TrimSpace(parentID) != "" {
-		if _, err := s.store.getFolder(ctx, tenantID, parentID); err != nil {
+		if _, err := doctree.Require(ctx, s.store.db, "folder", parentID, doctree.Edit); err != nil {
 			return Folder{}, err
 		}
 		pPtr = &parentID
@@ -259,6 +264,9 @@ func (s *Service) EnsureFolderPath(ctx context.Context, parentID string, segment
 	tenantID := reqctx.TenantID(ctx)
 	var curParent *string
 	if strings.TrimSpace(parentID) != "" {
+		if _, err := doctree.Require(ctx, s.store.db, "folder", parentID, doctree.Edit); err != nil {
+			return Folder{}, err
+		}
 		fl, err := s.store.getFolder(ctx, tenantID, parentID)
 		if err != nil {
 			return Folder{}, err
@@ -302,14 +310,20 @@ func (s *Service) EnsureFolderPath(ctx context.Context, parentID string, segment
 	return leaf, nil
 }
 
-const (
-	folderOwner = `SELECT ARRAY[owner_id] FROM drive_folders WHERE id = $1 AND tenant_id = $2`
-	fileOwner   = `SELECT ARRAY[owner_id] FROM files WHERE id = $1 AND tenant_id = $2`
-)
+const fileOwner = `SELECT ARRAY[owner_id] FROM files WHERE id = $1 AND tenant_id = $2`
 
-// mayChangeFile: the caller can see the file, and uploaded it or is an admin.
+// mayChangeFile: the caller can see the file, and manages it in the tree (a Drive file) or
+// uploaded it or is an admin (an attachment).
 func (s *Service) mayChangeFile(ctx context.Context, fileID string) error {
 	if err := fileaccess.Check(ctx, s.store.db, fileID); err != nil {
+		return err
+	}
+	var drive *bool
+	if err := s.store.db.QueryRow(ctx, `SELECT in_drive FROM files WHERE id = $1`, fileID).Scan(&drive); err != nil {
+		return apperr.Internal.WithCause(err)
+	}
+	if drive != nil && *drive {
+		_, err := doctree.Require(ctx, s.store.db, "file", fileID, doctree.Manage)
 		return err
 	}
 	return ownership.Require(ctx, s.store.db, fileOwner, fileID)
@@ -320,7 +334,7 @@ func (s *Service) UpdateFolder(ctx context.Context, folderID string, name *strin
 	if name == nil && parentID == nil && !clearParent {
 		return s.store.getFolder(ctx, tenantID, folderID)
 	}
-	if err := ownership.Require(ctx, s.store.db, folderOwner, folderID); err != nil {
+	if _, err := doctree.Require(ctx, s.store.db, "folder", folderID, doctree.Manage); err != nil {
 		return Folder{}, err
 	}
 	var safeName *string
@@ -329,6 +343,9 @@ func (s *Service) UpdateFolder(ctx context.Context, folderID string, name *strin
 		safeName = &v
 	}
 	if parentID != nil && *parentID != "" {
+		if _, err := doctree.Require(ctx, s.store.db, "folder", *parentID, doctree.Edit); err != nil {
+			return Folder{}, err
+		}
 		if *parentID == folderID {
 			return Folder{}, apperr.Validation.WithFields(map[string]any{"parent_id": "cannot move folder into itself"})
 		}
@@ -352,7 +369,7 @@ func (s *Service) UpdateFolder(ctx context.Context, folderID string, name *strin
 }
 
 func (s *Service) DeleteFolder(ctx context.Context, folderID string) error {
-	if err := ownership.Require(ctx, s.store.db, folderOwner, folderID); err != nil {
+	if _, err := doctree.Require(ctx, s.store.db, "folder", folderID, doctree.Manage); err != nil {
 		return err
 	}
 	if ownership.RequireAdmin(ctx) != nil {
@@ -381,7 +398,7 @@ func (s *Service) UpdateFile(ctx context.Context, fileID string, filename *strin
 		safeName = &v
 	}
 	if folderID != nil && *folderID != "" {
-		if _, err := s.store.getFolder(ctx, tenantID, *folderID); err != nil {
+		if _, err := doctree.Require(ctx, s.store.db, "folder", *folderID, doctree.Edit); err != nil {
 			return File{}, err
 		}
 	}

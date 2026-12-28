@@ -11,6 +11,10 @@ export type Doc = {
   icon: string | null;
   visibility: "workspace" | "private";
   created_by: string;
+  folder_id?: string | null;
+  updated_at?: string;
+  /** Only on GET /documents/{id}: the caller's level. */
+  my_access?: "view" | "comment" | "edit" | "manage";
 };
 
 export type SearchHit = Doc & { rank: number };

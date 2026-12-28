@@ -18,7 +18,6 @@ const pages: Record<string, () => Promise<unknown>> = {
   "/meegle": () => import("../pages/MeeglePage"),
   "/rooms": () => import("../pages/RoomsPage"),
   "/records": () => import("../pages/RecordsPage"),
-  "/drive": () => import("../pages/DrivePage"),
   "/copilot": () => import("../pages/CopilotPage"),
   "/settings": () => import("../pages/AccountPage"),
   "/admin": () => import("../pages/admin/OverviewPage"),

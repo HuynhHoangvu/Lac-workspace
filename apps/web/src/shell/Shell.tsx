@@ -21,14 +21,11 @@ import {
   IconForms,
   IconMinutes,
   IconOkr,
-  IconSlides,
   IconMeegle,
   IconRooms,
   IconApps,
   IconHome,
   IconLogout,
-  IconArchive,
-  IconFolder,
   IconChevronLeft,
   IconChevronRight,
   IconArrowRight,
@@ -101,10 +98,8 @@ const extendedAppCategories: AppCategory[] = [
   {
     title: "Tài liệu",
     items: [
+      // One entry: the tree holds files (old Kho tệp); slide decks and records are tabs inside it.
       { to: "/docs", label: "Tài liệu", icon: IconDocs, product: "docs" },
-      { to: "/drive", label: "Kho tệp", icon: IconFolder },
-      { to: "/slides", label: "Trình chiếu", icon: IconSlides, product: "slides" },
-      { to: "/records", label: "Hồ sơ văn phòng", icon: IconArchive, product: "records" },
     ],
   },
   {
