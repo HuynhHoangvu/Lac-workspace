@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { api } from "../lib/api";
 import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useDoc, useSearch, useUpdateDoc, type Doc } from "../lib/docs";
-import { formatFileSize, getFile, uploadFile } from "../lib/files";
+import { ensureFolderPath, extractDroppedItems, formatFileSize, getFile, uploadFile, useDriveSearch, type QueuedUploadItem } from "../lib/files";
 import {
   atLeast,
   useListing,
@@ -43,6 +43,11 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("vi-VN", { day: "2
 const chip = (on: boolean) =>
   `touch-target-row rounded-full px-3 py-1 text-xs font-medium md:min-h-0 ${on ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`;
 
+const hit = (kind: "folder" | "file", id: string, name: string, updated_at: string, size_bytes = 0): TreeItem => ({
+  kind, id, name, parent_id: null, folder_id: null, visibility: "workspace", owner_id: "", owner_name: "",
+  updated_at, size_bytes, content_type: "", trashed_at: null, my_access: "view",
+});
+
 /**
  * The one "Tài liệu" screen: a folder tree holding documents and uploaded files, with sharing,
  * moving, recent items and the trash. On phones it is a drill-down list; a document opens full screen.
@@ -65,6 +70,8 @@ export function DocsPage() {
   const recent = useRecent(section === "recent");
   const trash = useTrash(section === "trash");
   const { data: results } = useSearch(q);
+  const { data: driveHits } = useDriveSearch(q);
+  const [dragging, setDragging] = useState(false);
   const action = useTreeAction();
   const refresh = () => qc.invalidateQueries({ queryKey: ["doc-lib"] });
 
@@ -90,16 +97,28 @@ export function DocsPage() {
     onError: (e) => toast.error(e.message),
   });
 
-  const uploadAll = async (files: FileList | null) => {
-    if (!files?.length) return;
-    for (const f of Array.from(files)) {
+  const uploadAll = async (items: QueuedUploadItem[], truncated = false) => {
+    if (!items.length) return;
+    const id = toast.loading(`Đang tải lên 0/${items.length}`);
+    const folders = new Map<string, string | undefined>([["", folderId || undefined]]);
+    let done = 0;
+    for (const { file, pathSegments } of items) {
+      const path = pathSegments.join("/");
       try {
-        await uploadFile(f, { folderId: folderId || undefined, drive: true });
-        toast.success(`Đã tải lên ${f.name}`);
+        if (!folders.has(path)) folders.set(path, (await ensureFolderPath(folderId || undefined, pathSegments)).id);
+        await uploadFile(file, {
+          folderId: folders.get(path),
+          drive: true,
+          onProgress: (pct) => toast.loading(`Đang tải lên ${done + 1}/${items.length}: ${file.name} (${pct}%)`, { id }),
+        });
+        done++;
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : `Không tải lên được ${f.name}`);
+        toast.error(e instanceof Error ? e.message : `Không tải lên được ${file.name}`);
       }
     }
+    toast.dismiss(id);
+    if (done) toast.success(done === 1 && items.length === 1 ? `Đã tải lên ${items[0].file.name}` : `Đã tải lên ${done}/${items.length} tệp`);
+    if (truncated) toast.error("Thư mục quá lớn, chỉ tải lên 1.000 tệp đầu tiên");
     refresh();
   };
 
@@ -147,7 +166,10 @@ export function DocsPage() {
         loading={false}
         error={false}
         empty="Không tìm thấy tài liệu"
-        items={(results ?? []).map((r) => ({
+        items={[
+          ...(driveHits?.folders ?? []).map((f) => hit("folder", f.id, f.name, f.updated_at)),
+          ...(driveHits?.files ?? []).map((f) => hit("file", f.id, f.filename, f.updated_at ?? "", f.size_bytes)),
+          ...(results ?? []).map((r) => ({
           kind: "document" as const,
           id: r.id,
           name: r.title,
@@ -161,11 +183,11 @@ export function DocsPage() {
           content_type: "",
           trashed_at: null,
           my_access: "view" as const,
-        }))}
+        }))]}
         activeId={activeId}
         onOpen={(it) => {
-          setQ("");
-          openDoc(it.id);
+          if (it.kind !== "file") setQ("");
+          void openItem(it);
         }}
       />
     );
@@ -291,7 +313,7 @@ export function DocsPage() {
                   multiple
                   hidden
                   onChange={(e) => {
-                    void uploadAll(e.target.files);
+                    void uploadAll(Array.from(e.target.files ?? []).map((file) => ({ file, pathSegments: [] })));
                     e.target.value = "";
                   }}
                 />
@@ -316,7 +338,23 @@ export function DocsPage() {
             />
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto p-2 safe-bottom-nav">{body}</div>
+        <div
+          className={`flex-1 overflow-y-auto p-2 safe-bottom-nav ${dragging ? "bg-slate-100 ring-2 ring-inset ring-slate-400" : ""}`}
+          onDragOver={(e) => {
+            if (section !== "all" || !canAdd || !e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            if (!dragging) return;
+            e.preventDefault();
+            setDragging(false);
+            void extractDroppedItems(e.dataTransfer).then(({ items, truncated }) => uploadAll(items, truncated));
+          }}
+        >
+          {body}
+        </div>
       </aside>
 
       <section className={`flex h-full flex-1 flex-col overflow-y-auto bg-white ${!activeId ? "hidden md:flex" : "flex"}`}>

@@ -80,7 +80,7 @@ func setup(t *testing.T) (*httptest.Server, *mailSpy, *pgxpool.Pool) {
 		t.Fatalf("db: %v", err)
 	}
 	// Clean slate.
-	_, err = pool.Exec(ctx, `TRUNCATE
+	_, err = pool.Exec(ctx, `TRUNCATE outbox_events,
 		push_devices, notification_preferences, notifications, mobile_tokens,
 		message_reactions, message_attachments, messages, conversation_members, conversations,
 		files, audit_logs, resource_permissions, department_members, departments, invitations,
@@ -104,10 +104,11 @@ func setup(t *testing.T) (*httptest.Server, *mailSpy, *pgxpool.Pool) {
 	if testConfig != nil {
 		testConfig(&cfg)
 	}
-	srv := httptest.NewServer(app.New(ctx, app.Deps{
+	appCtx, stop := context.WithCancel(ctx) // background workers end with the test
+	srv := httptest.NewServer(app.New(appCtx, app.Deps{
 		Config: cfg, DB: pool, Redis: rdb, Mail: spy, Storage: fakeStorage{}, LLM: testLLM,
 	}))
-	t.Cleanup(func() { srv.Close(); pool.Close(); _ = rdb.Close() })
+	t.Cleanup(func() { srv.Close(); stop(); pool.Close(); _ = rdb.Close() })
 	return srv, spy, pool
 }
 

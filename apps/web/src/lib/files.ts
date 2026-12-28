@@ -1,10 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { useActiveWorkspace } from "./activeWorkspace";
 
-export const MAX_FILE_BYTES = 1024 * 1024 * 1024; // 1 GiB
-export const MAX_BATCH_FILES = 1000;
-export const MAX_FOLDER_DEPTH = 15;
+const MAX_FILE_BYTES = 1024 * 1024 * 1024; // 1 GiB
+const MAX_BATCH_FILES = 1000;
+const MAX_FOLDER_DEPTH = 15;
 
 export type FileRecord = {
   id: string;
@@ -146,123 +146,21 @@ export function useFile(fileId?: string | null) {
   });
 }
 
-export function useUploadFile() {
-  const qc = useQueryClient();
-  const wsId = useActiveWorkspace((s) => s.id);
-
-  return useMutation({
-    mutationFn: ({
-      file,
-      options,
-    }: {
-      file: File;
-      options?: UploadOptions;
-    }) => uploadFile(file, options),
-    onSuccess: (record) => {
-      qc.setQueryData(["files", wsId, record.id], record);
-      qc.invalidateQueries({ queryKey: ["drive", wsId] });
-    },
-  });
-}
-
-export function useDriveListing(folderId?: string | null, search?: string) {
+/** Files and folders matching a name, among those the user may see. */
+export function useDriveSearch(query: string) {
   const wsId = useActiveWorkspace((s) => s.id);
   return useQuery<DriveListing>({
-    queryKey: ["drive", wsId, folderId ?? "", search ?? ""],
-    queryFn: () => {
-      const params = new URLSearchParams();
-      if (folderId) params.set("folder_id", folderId);
-      if (search?.trim()) params.set("q", search.trim());
-      const qs = params.toString();
-      return api<DriveListing>(`/files/drive${qs ? `?${qs}` : ""}`);
-    },
-    enabled: !!wsId,
+    queryKey: ["doc-lib", wsId, "drive-search", query],
+    queryFn: () => api<DriveListing>(`/files/drive?q=${encodeURIComponent(query.trim())}`),
+    enabled: !!wsId && query.trim().length > 1,
   });
 }
 
-export function useCreateFolder() {
-  const qc = useQueryClient();
-  const wsId = useActiveWorkspace((s) => s.id);
-  return useMutation({
-    mutationFn: (input: { name: string; parent_id?: string | null }) =>
-      api<DriveFolder>("/files/folders", {
-        method: "POST",
-        body: JSON.stringify({
-          name: input.name,
-          ...(input.parent_id ? { parent_id: input.parent_id } : {}),
-        }),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["drive", wsId] }),
-  });
-}
-
-export function useEnsureFolderPath() {
-  const qc = useQueryClient();
-  const wsId = useActiveWorkspace((s) => s.id);
-  return useMutation({
-    mutationFn: (input: { parent_id?: string | null; path_segments: string[] }) =>
-      api<DriveFolder>("/files/folders/ensure-path", {
-        method: "POST",
-        body: JSON.stringify({
-          ...(input.parent_id ? { parent_id: input.parent_id } : {}),
-          path_segments: input.path_segments,
-        }),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["drive", wsId] }),
-  });
-}
-
-export function useUpdateFolder() {
-  const qc = useQueryClient();
-  const wsId = useActiveWorkspace((s) => s.id);
-  return useMutation({
-    mutationFn: (input: { id: string; name?: string; parent_id?: string | null; clear_parent?: boolean }) =>
-      api<DriveFolder>(`/files/folders/${input.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.parent_id ? { parent_id: input.parent_id } : {}),
-          ...(input.clear_parent ? { clear_parent: true } : {}),
-        }),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["drive", wsId] }),
-  });
-}
-
-export function useDeleteFolder() {
-  const qc = useQueryClient();
-  const wsId = useActiveWorkspace((s) => s.id);
-  return useMutation({
-    mutationFn: (folderId: string) =>
-      api<void>(`/files/folders/${folderId}`, { method: "DELETE" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["drive", wsId] }),
-  });
-}
-
-export function useUpdateFile() {
-  const qc = useQueryClient();
-  const wsId = useActiveWorkspace((s) => s.id);
-  return useMutation({
-    mutationFn: (input: { id: string; filename?: string; folder_id?: string | null; clear_folder?: boolean }) =>
-      api<FileRecord>(`/files/${input.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          ...(input.filename !== undefined ? { filename: input.filename } : {}),
-          ...(input.folder_id ? { folder_id: input.folder_id } : {}),
-          ...(input.clear_folder ? { clear_folder: true } : {}),
-        }),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["drive", wsId] }),
-  });
-}
-
-export function useDeleteFile() {
-  const qc = useQueryClient();
-  const wsId = useActiveWorkspace((s) => s.id);
-  return useMutation({
-    mutationFn: (fileId: string) =>
-      api<void>(`/files/${fileId}`, { method: "DELETE" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["drive", wsId] }),
+/** Creates the missing folders of a path and returns the last one. */
+export function ensureFolderPath(parentId: string | undefined, segments: string[]) {
+  return api<DriveFolder>("/files/folders/ensure-path", {
+    method: "POST",
+    body: JSON.stringify({ ...(parentId ? { parent_id: parentId } : {}), path_segments: segments }),
   });
 }
 
@@ -339,21 +237,6 @@ export async function extractDroppedItems(dataTransfer: DataTransfer): Promise<{
     }
     items.push({ file, pathSegments: [] });
   }
-  return { items, truncated };
-}
-
-export function extractDirectoryInputFiles(fileList: FileList): {
-  items: QueuedUploadItem[];
-  truncated: boolean;
-} {
-  const all = Array.from(fileList);
-  const truncated = all.length > MAX_BATCH_FILES;
-  const items = all.slice(0, MAX_BATCH_FILES).map((file) => {
-    const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || "";
-    const parts = rel.split("/").filter(Boolean);
-    const pathSegments = parts.length > 1 ? parts.slice(0, -1).slice(0, MAX_FOLDER_DEPTH) : [];
-    return { file, pathSegments };
-  });
   return { items, truncated };
 }
 

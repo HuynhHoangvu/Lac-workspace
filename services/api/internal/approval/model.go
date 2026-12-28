@@ -40,7 +40,7 @@ type Definition struct {
 	Description  string      `json:"description"`
 	Icon         string      `json:"icon"`
 	GroupName    string      `json:"group_name"`
-	Kind         string      `json:"kind"` // "" or "leave"
+	Kind         string      `json:"kind"`      // "" or "leave"
 	SLAHours     int         `json:"sla_hours"` // hours a step may wait before a reminder; 0 = no deadline
 	FormSchema   []FormField `json:"form_schema"`
 	Steps        []Step      `json:"steps"`
