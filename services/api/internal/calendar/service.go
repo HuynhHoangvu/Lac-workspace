@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -12,6 +13,7 @@ import (
 	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/events"
 	"github.com/lark-platform/api/shared/id"
+	"github.com/lark-platform/api/shared/orgtree"
 	"github.com/lark-platform/api/shared/reqctx"
 )
 
@@ -62,6 +64,9 @@ type Input struct {
 	AttendeeIDs []string
 	WithMeeting bool
 	Reminders   []int
+	RoomID      string   // book this meeting room for the event (one-off events only)
+	CompanyWide bool     // invite everyone; boss, admins and department heads only
+	DeptIDs     []string // invite everyone in these departments (and below)
 }
 
 // normalize validates input and returns the resolved location. All-day events
@@ -134,11 +139,61 @@ func (s *Service) normalize(ctx context.Context, in *Input) (*time.Location, err
 		uniq[uid] = true
 		ids = append(ids, uid)
 	}
-	if len(ids) > maxAttendees {
+	// Departments and the whole company come from the server's own lists: no per-person check.
+	var more []string
+	if len(in.DeptIDs) > 0 {
+		if more, err = orgtree.DepartmentUsers(ctx, s.store.db, tid, in.DeptIDs); err != nil {
+			return nil, apperr.Internal.WithCause(err)
+		}
+	}
+	if in.CompanyWide {
+		if err := s.mayInviteCompany(ctx); err != nil {
+			return nil, err
+		}
+		all, err := s.store.activeMembers(ctx, tid)
+		if err != nil {
+			return nil, apperr.Internal.WithCause(err)
+		}
+		more = append(more, all...)
+	}
+	for _, uid := range more {
+		if uid != me && !uniq[uid] {
+			uniq[uid] = true
+			ids = append(ids, uid)
+		}
+	}
+	if len(ids) > maxAttendees && !in.CompanyWide {
 		return nil, apperr.Validation.WithFields(map[string]any{"attendee_ids": "at most 200"})
 	}
 	in.AttendeeIDs = ids
+	if in.RoomID != "" && in.Recurrence != nil {
+		return nil, apperr.Validation.WithFields(map[string]any{"room_id": "a room is booked for one-off events only"})
+	}
 	return loc, nil
+}
+
+// mayInviteCompany: the boss, admins and department heads may call the whole company together.
+func (s *Service) mayInviteCompany(ctx context.Context) error {
+	if t, ok := reqctx.TenantFrom(ctx); ok && (t.Role == "OWNER" || t.Role == "ADMIN") {
+		return nil
+	}
+	lead, err := orgtree.Leads(ctx, s.store.db, reqctx.TenantID(ctx), reqctx.UserID(ctx))
+	if err != nil {
+		return apperr.Internal.WithCause(err)
+	}
+	if !lead {
+		return apperr.Forbidden.WithMessage("Chỉ sếp, quản trị viên và trưởng phòng mới mời được cả công ty")
+	}
+	return nil
+}
+
+// storeErr keeps the store's own app errors (room taken, no such room) and hides the rest.
+func storeErr(err error) error {
+	var ae *apperr.Error
+	if errors.As(err, &ae) {
+		return err
+	}
+	return apperr.Internal.WithCause(err)
 }
 
 func toInt32(in []int) []int32 {
@@ -181,6 +236,7 @@ func (s *Service) Create(ctx context.Context, in Input) (Event, error) {
 		Title: in.Title, Description: in.Description, Location: in.Location,
 		StartAt: in.Start.UTC(), EndAt: in.End.UTC(), AllDay: in.AllDay, Timezone: in.Timezone,
 		Recurrence: in.Recurrence, Exdates: []time.Time{}, Visibility: in.Visibility, Reminders: toInt32(in.Reminders),
+		CompanyWide: in.CompanyWide,
 	}
 	if in.WithMeeting && s.meetings != nil {
 		mid, err := s.meetings.CreateMeetingID(ctx, in.Title)
@@ -189,8 +245,8 @@ func (s *Service) Create(ctx context.Context, in Input) (Event, error) {
 		}
 		e.MeetingID = &mid
 	}
-	if err := s.store.insert(ctx, e, in.AttendeeIDs); err != nil {
-		return Event{}, apperr.Internal.WithCause(err)
+	if err := s.store.insert(ctx, e, in.AttendeeIDs, in.RoomID); err != nil {
+		return Event{}, storeErr(err)
 	}
 	s.notifyInvited(ctx, e, in.AttendeeIDs)
 	s.publish(ctx, "calendar.event.created", e)
@@ -258,7 +314,7 @@ func (s *Service) Update(ctx context.Context, eventID string, in Input) (Event, 
 	e.Title, e.Description, e.Location = in.Title, in.Description, in.Location
 	e.StartAt, e.EndAt, e.AllDay, e.Timezone = in.Start.UTC(), in.End.UTC(), in.AllDay, in.Timezone
 	e.Visibility, e.Reminders = in.Visibility, toInt32(in.Reminders)
-	e.Recurrence = in.Recurrence
+	e.Recurrence, e.CompanyWide = in.Recurrence, in.CompanyWide
 	// Exclusions only make sense for the same series anchor.
 	if e.Recurrence == nil || !cur.StartAt.Equal(e.StartAt) || cur.Recurrence == nil {
 		e.Exdates = []time.Time{}
@@ -277,9 +333,9 @@ func (s *Service) Update(ctx context.Context, eventID string, in Input) (Event, 
 		e.MeetingID = nil
 	}
 	before := s.attendeeIDs(ctx, e.ID) // people taken off the event must see it go
-	added, err := s.store.update(ctx, e, in.AttendeeIDs)
+	added, err := s.store.update(ctx, e, in.AttendeeIDs, in.RoomID)
 	if err != nil {
-		return Event{}, apperr.Internal.WithCause(err)
+		return Event{}, storeErr(err)
 	}
 	s.notifyInvited(ctx, e, added)
 	s.publish(ctx, "calendar.event.updated", e)
@@ -477,8 +533,13 @@ func (s *Service) SendDueReminders(ctx context.Context, now time.Time) {
 					body += " · " + r.Location
 				}
 				key := fmt.Sprintf("cal_rem:%s:%d:%d", r.ID, o.Start.Unix(), m)
+				data := map[string]any{"event_id": r.ID, "occurrence_start": o.Start}
+				if r.MeetingID != nil { // the note opens the waiting screen ("Vào họp")
+					data["link"] = "/meetings?room=" + *r.MeetingID
+					body += " · Bấm để vào họp"
+				}
 				if err := s.notify.Notify(ctx, r.TenantID, []string{r.UserID}, key, "calendar.reminder",
-					"Sắp diễn ra: "+r.Title, body, r.ID, map[string]any{"event_id": r.ID, "occurrence_start": o.Start}); err != nil {
+					"Sắp diễn ra: "+r.Title, body, r.ID, data); err != nil {
 					slog.ErrorContext(ctx, "calendar: reminder", "event", r.ID, "err", err)
 				}
 			}

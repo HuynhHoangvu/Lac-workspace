@@ -41,6 +41,9 @@ export type CalendarEvent = {
   reminders: number[];
   attendees?: Attendee[];
   updated_at: string;
+  company_wide: boolean;
+  room_id: string;
+  room_name: string;
 };
 
 export type Occurrence = {
@@ -57,6 +60,8 @@ export type Occurrence = {
   my_rsvp: RSVP;
   meeting_id: string | null;
   visibility: "default" | "private";
+  room_name: string;
+  company_wide: boolean;
 };
 
 export type BusyBlock = {
@@ -82,6 +87,9 @@ export type EventInput = {
   attendee_ids: string[];
   with_meeting: boolean;
   reminders: number[];
+  room_id: string;
+  company_wide: boolean;
+  dept_ids: string[];
 };
 
 export const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Ho_Chi_Minh";

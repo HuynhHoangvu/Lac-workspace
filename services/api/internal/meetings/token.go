@@ -15,23 +15,17 @@ import (
 //
 // We avoid a new module dependency (no LiveKit Go SDK is in go.sum) and build
 // the standard three-part JWT by hand instead.
-func mintLiveKitJWT(apiKey, apiSecret, room, identity, name string, ttl time.Duration) (string, error) {
+func mintLiveKitJWT(apiKey, apiSecret, identity, name string, ttl time.Duration, video map[string]any) (string, error) {
 	now := time.Now()
 	header := map[string]any{"alg": "HS256", "typ": "JWT"}
 	claims := map[string]any{
-		"iss":  apiKey,
-		"sub":  identity,
-		"nbf":  now.Unix(),
-		"exp":  now.Add(ttl).Unix(),
-		"jti":  identity + "-" + room,
-		"name": name,
-		"video": map[string]any{
-			"room":           room,
-			"roomJoin":       true,
-			"canPublish":     true,
-			"canSubscribe":   true,
-			"canPublishData": true,
-		},
+		"iss":   apiKey,
+		"sub":   identity,
+		"nbf":   now.Unix(),
+		"exp":   now.Add(ttl).Unix(),
+		"jti":   identity + "-" + now.Format(time.RFC3339Nano),
+		"name":  name,
+		"video": video,
 	}
 
 	headerB64, err := b64url(header)

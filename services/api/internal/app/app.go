@@ -112,6 +112,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 	meetingsSvc := meetings.New(meetings.Deps{
 		DB: d.DB, WorkspaceMembers: wsSvc,
 		LiveKitURL:       os.Getenv("LIVEKIT_PUBLIC_URL"),
+		LiveKitAPIURL:    os.Getenv("LIVEKIT_URL"),
 		LiveKitAPIKey:    os.Getenv("LIVEKIT_API_KEY"),
 		LiveKitAPISecret: os.Getenv("LIVEKIT_API_SECRET"),
 	})

@@ -16,6 +16,7 @@ type Deps struct {
 	DB               *pgxpool.Pool
 	WorkspaceMembers WorkspaceMembers
 	LiveKitURL       string // public ws(s):// URL handed to clients (VITE_LIVEKIT_URL / LIVEKIT_PUBLIC_URL)
+	LiveKitAPIURL    string // http(s):// URL the server calls for host controls (LIVEKIT_URL); defaults to LiveKitURL
 	LiveKitAPIKey    string
 	LiveKitAPISecret string
 	TokenTTL         time.Duration
@@ -26,6 +27,7 @@ func New(d Deps) *Service {
 		store:      &store{db: d.DB},
 		wsm:        d.WorkspaceMembers,
 		liveKitURL: d.LiveKitURL,
+		apiURL:     apiURL(d.LiveKitAPIURL, d.LiveKitURL),
 		apiKey:     d.LiveKitAPIKey,
 		apiSecret:  d.LiveKitAPISecret,
 		tokenTTL:   d.TokenTTL,

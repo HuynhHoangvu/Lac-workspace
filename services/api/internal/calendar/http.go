@@ -29,6 +29,9 @@ type eventReq struct {
 	AttendeeIDs []string    `json:"attendee_ids" validate:"max=200"`
 	WithMeeting bool        `json:"with_meeting"`
 	Reminders   []int       `json:"reminders" validate:"max=5"`
+	RoomID      string      `json:"room_id" validate:"max=64"`
+	CompanyWide bool        `json:"company_wide"`
+	DeptIDs     []string    `json:"dept_ids" validate:"max=50"`
 }
 
 func (r eventReq) input() Input {
@@ -64,6 +67,9 @@ type eventDTO struct {
 	Reminders   []int32       `json:"reminders"`
 	Attendees   []attendeeDTO `json:"attendees,omitempty"`
 	UpdatedAt   time.Time     `json:"updated_at"`
+	CompanyWide bool          `json:"company_wide"`
+	RoomID      string        `json:"room_id"`
+	RoomName    string        `json:"room_name"`
 }
 
 func toEventDTO(e Event, as []Attendee) eventDTO {
@@ -71,6 +77,7 @@ func toEventDTO(e Event, as []Attendee) eventDTO {
 		ID: e.ID, OrganizerID: e.OrganizerID, Title: e.Title, Description: e.Description, Location: e.Location,
 		Start: e.StartAt, End: e.EndAt, AllDay: e.AllDay, Timezone: e.Timezone, Recurrence: e.Recurrence,
 		Exdates: e.Exdates, Visibility: e.Visibility, MeetingID: e.MeetingID, Reminders: e.Reminders, UpdatedAt: e.UpdatedAt,
+		CompanyWide: e.CompanyWide, RoomID: e.RoomID, RoomName: e.RoomName,
 	}
 	if out.Exdates == nil {
 		out.Exdates = []time.Time{}
@@ -98,6 +105,8 @@ type occurrenceDTO struct {
 	MyRSVP          string    `json:"my_rsvp"`
 	MeetingID       *string   `json:"meeting_id"`
 	Visibility      string    `json:"visibility"`
+	RoomName        string    `json:"room_name"`
+	CompanyWide     bool      `json:"company_wide"`
 }
 
 type busyDTO struct {
@@ -140,7 +149,7 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 			EventID: o.ID, OccurrenceStart: o.Occ.Start, Start: o.Occ.Start, End: o.Occ.End,
 			Title: o.Title, AllDay: o.AllDay, Location: o.Location, Recurring: o.Recurrence != nil,
 			OrganizerID: o.OrganizerID, IsOrganizer: o.OrganizerID == me, MyRSVP: o.RSVP,
-			MeetingID: o.MeetingID, Visibility: o.Visibility,
+			MeetingID: o.MeetingID, Visibility: o.Visibility, RoomName: o.RoomName, CompanyWide: o.CompanyWide,
 		})
 	}
 	httpx.OK(w, out)
