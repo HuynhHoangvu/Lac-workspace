@@ -26,7 +26,7 @@ const SlidesPage = lazy(() => import("./pages/SlidesPage").then((m) => ({ defaul
 const MeeglePage = lazy(() => import("./pages/MeeglePage").then((m) => ({ default: m.MeeglePage })));
 const RoomsPage = lazy(() => import("./pages/RoomsPage").then((m) => ({ default: m.RoomsPage })));
 const RecordsPage = lazy(() => import("./pages/RecordsPage").then((m) => ({ default: m.RecordsPage })));
-const DrivePage = lazy(() => import("./pages/DrivePage").then((m) => ({ default: m.DrivePage })));
+const DocsHub = lazy(() => import("./pages/DocsHub").then((m) => ({ default: m.DocsHub })));
 const WorkplacePage = lazy(() => import("./pages/WorkplacePage").then((m) => ({ default: m.WorkplacePage })));
 const AttendanceZonesPage = lazy(() => import("./pages/admin/AttendanceZonesPage").then((m) => ({ default: m.AttendanceZonesPage })));
 import { Toaster } from "sonner";
@@ -134,7 +134,12 @@ export function App() {
           <Route path="departments" element={<Navigate to="/admin/departments" replace />} />
           <Route path="integrations" element={<Navigate to="/admin/apps/integrations" replace />} />
           <Route path="messenger" element={<PageFade><Product name="chat"><MessengerPage /></Product></PageFade>} />
-          <Route path="docs" element={<PageFade><Product name="docs"><DocsPage /></Product></PageFade>} />
+          {/* Documents, slide decks and records share one entry; Drive lives inside Documents. */}
+          <Route element={<DocsHub />}>
+            <Route path="docs" element={<PageFade><Product name="docs"><DocsPage /></Product></PageFade>} />
+            <Route path="slides" element={<PageFade><Product name="slides"><SlidesPage /></Product></PageFade>} />
+            <Route path="records" element={<PageFade><Product name="records"><RecordsPage /></Product></PageFade>} />
+          </Route>
           <Route path="base" element={<PageFade><Product name="base"><BasePage /></Product></PageFade>} />
           <Route path="automations" element={<PageFade><Product name="automations"><AutomationsPage /></Product></PageFade>} />
           <Route path="meetings" element={<PageFade><Product name="meetings"><MeetingsPage /></Product></PageFade>} />
@@ -145,11 +150,9 @@ export function App() {
           <Route path="forms" element={<PageFade><Product name="forms"><FormsPage /></Product></PageFade>} />
           <Route path="minutes" element={<PageFade><Product name="minutes"><MinutesPage /></Product></PageFade>} />
           <Route path="okr" element={<PageFade><Product name="okr"><OkrPage /></Product></PageFade>} />
-          <Route path="slides" element={<PageFade><Product name="slides"><SlidesPage /></Product></PageFade>} />
           <Route path="meegle" element={<PageFade><Product name="meegle"><MeeglePage /></Product></PageFade>} />
           <Route path="rooms" element={<PageFade><Product name="rooms"><RoomsPage /></Product></PageFade>} />
-          <Route path="records" element={<PageFade><Product name="records"><RecordsPage /></Product></PageFade>} />
-          <Route path="drive" element={<PageFade><DrivePage /></PageFade>} />
+          <Route path="drive" element={<Navigate to="/docs" replace />} />
           <Route path="copilot" element={<PageFade><Product name="copilot"><CopilotPage /></Product></PageFade>} />
           <Route path="settings" element={<PageFade><AccountPage /></PageFade>} />
           <Route path="admin" element={<AdminLayout />}>
