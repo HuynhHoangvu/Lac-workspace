@@ -9,10 +9,18 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func Tx(ctx context.Context, pool *pgxpool.Pool, key string, fn func(tx pgx.Tx) error) error {
+// DB is met by both *pgxpool.Pool and pgx.Tx, so a store runs the same queries in or out of a transaction.
+type DB interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func Tx(ctx context.Context, pool DB, key string, fn func(tx pgx.Tx) error) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -25,4 +33,22 @@ func Tx(ctx context.Context, pool *pgxpool.Pool, key string, fn func(tx pgx.Tx) 
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// SeedOnce fills table with a workspace's starter rows when it has none. A page that fires several
+// requests at once would otherwise seed several copies.
+func SeedOnce(ctx context.Context, db DB, table, tenantID string, seed func(tx DB) error) error {
+	filled := func(q DB) (has bool, err error) {
+		err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` WHERE tenant_id = $1)`, tenantID).Scan(&has)
+		return has, err
+	}
+	if has, err := filled(db); err != nil || has {
+		return err
+	}
+	return Tx(ctx, db, "seed:"+table+":"+tenantID, func(tx pgx.Tx) error {
+		if has, err := filled(tx); err != nil || has {
+			return err
+		}
+		return seed(tx)
+	})
 }

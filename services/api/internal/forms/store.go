@@ -7,39 +7,29 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/id"
+	"github.com/lark-platform/api/shared/pglock"
 )
 
 type store struct {
-	db dbtx
-}
-
-// dbtx is satisfied by both *pgxpool.Pool and pgx.Tx, so the same queries run in or out of a transaction.
-type dbtx interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	db pglock.DB
 }
 
 func (s *store) with(tx pgx.Tx) *store { return &store{db: tx} }
 
-func newStore(db dbtx) *store {
+func newStore(db pglock.DB) *store {
 	return &store{db: db}
 }
 
 func (s *store) seedDefaultsIfEmpty(ctx context.Context, tenantID, creatorID string) error {
-	var count int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM forms WHERE tenant_id = $1`, tenantID).Scan(&count)
-	if err != nil {
-		return err
-	}
-	if count > 0 {
-		return nil
-	}
+	return pglock.SeedOnce(ctx, s.db, "forms", tenantID, func(tx pglock.DB) error {
+		return (&store{db: tx}).seedDefaults(ctx, tenantID, creatorID)
+	})
+}
 
+func (s *store) seedDefaults(ctx context.Context, tenantID, creatorID string) error {
 	defaults := []Form{
 		{
 			ID:          id.New(),
@@ -139,7 +129,7 @@ func (s *store) seedDefaultsIfEmpty(ctx context.Context, tenantID, creatorID str
 	for _, form := range defaults {
 		schemaJSON, _ := json.Marshal(form.Schema)
 		settingsJSON, _ := json.Marshal(form.Settings)
-		_, err = s.db.Exec(ctx, `
+		_, err := s.db.Exec(ctx, `
 			INSERT INTO forms (id, tenant_id, creator_id, title, description, schema, settings, status, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		`, form.ID, form.TenantID, form.CreatorID, form.Title, form.Description, schemaJSON, settingsJSON, form.Status, form.CreatedAt, form.UpdatedAt)

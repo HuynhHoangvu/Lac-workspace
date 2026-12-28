@@ -10,10 +10,11 @@ import (
 
 	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/id"
+	"github.com/lark-platform/api/shared/pglock"
 )
 
 type store struct {
-	db *pgxpool.Pool
+	db pglock.DB
 }
 
 func newStore(db *pgxpool.Pool) *store {
@@ -21,17 +22,14 @@ func newStore(db *pgxpool.Pool) *store {
 }
 
 func (s *store) seedDefaultsIfEmpty(ctx context.Context, tenantID, userID, userName string) error {
-	var count int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM okr_cycles WHERE tenant_id = $1`, tenantID).Scan(&count)
-	if err != nil {
-		return err
-	}
-	if count > 0 {
-		return nil
-	}
+	return pglock.SeedOnce(ctx, s.db, "okr_cycles", tenantID, func(tx pglock.DB) error {
+		return (&store{db: tx}).seedDefaults(ctx, tenantID, userID, userName)
+	})
+}
 
+func (s *store) seedDefaults(ctx context.Context, tenantID, userID, userName string) error {
 	cycleID := "cycle-" + id.New()
-	_, err = s.db.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO okr_cycles (id, tenant_id, title, start_date, end_date, status)
 		VALUES ($1, $2, $3, $4, $5, 'active')
 	`, cycleID, tenantID, "Quý 4 / 2026", "2026-10-01", "2026-12-31")

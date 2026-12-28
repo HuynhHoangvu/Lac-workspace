@@ -12,10 +12,11 @@ import (
 
 	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/id"
+	"github.com/lark-platform/api/shared/pglock"
 )
 
 type store struct {
-	db *pgxpool.Pool
+	db pglock.DB
 }
 
 func newStore(db *pgxpool.Pool) *store {
@@ -102,15 +103,12 @@ func (s *store) insertDefinition(ctx context.Context, d Definition) error {
 }
 
 func (s *store) seedDefaultsIfEmpty(ctx context.Context, tenantID string) error {
-	var count int
-	err := s.db.QueryRow(ctx, `SELECT COUNT(*) FROM approval_definitions WHERE tenant_id = $1`, tenantID).Scan(&count)
-	if err != nil {
-		return err
-	}
-	if count > 0 {
-		return nil
-	}
+	return pglock.SeedOnce(ctx, s.db, "approval_definitions", tenantID, func(tx pglock.DB) error {
+		return (&store{db: tx}).seedDefaults(ctx, tenantID)
+	})
+}
 
+func (s *store) seedDefaults(ctx context.Context, tenantID string) error {
 	defaults := []Definition{
 		{
 			ID:           id.New(),

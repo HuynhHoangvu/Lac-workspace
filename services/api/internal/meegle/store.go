@@ -11,10 +11,11 @@ import (
 
 	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/id"
+	"github.com/lark-platform/api/shared/pglock"
 )
 
 type store struct {
-	db *pgxpool.Pool
+	db pglock.DB
 }
 
 func newStore(db *pgxpool.Pool) *store {
@@ -22,17 +23,14 @@ func newStore(db *pgxpool.Pool) *store {
 }
 
 func (s *store) seedDefaultsIfEmpty(ctx context.Context, tenantID, userID, userName string) error {
-	var count int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM meegle_projects WHERE tenant_id = $1`, tenantID).Scan(&count)
-	if err != nil {
-		return err
-	}
-	if count > 0 {
-		return nil
-	}
+	return pglock.SeedOnce(ctx, s.db, "meegle_projects", tenantID, func(tx pglock.DB) error {
+		return (&store{db: tx}).seedDefaults(ctx, tenantID, userID, userName)
+	})
+}
 
+func (s *store) seedDefaults(ctx context.Context, tenantID, userID, userName string) error {
 	prjID := "prj-" + id.New()
-	_, err = s.db.Exec(ctx, `
+	_, err := s.db.Exec(ctx, `
 		INSERT INTO meegle_projects (id, tenant_id, name, key, description, status, owner_id, owner_name, start_date, target_date)
 		VALUES ($1, $2, $3, 'LAC', $4, 'active', $5, $6, '2026-10-01', '2026-12-31')
 	`, prjID, tenantID, "Hệ thống Không gian Làm việc Số Hợp nhất LẠC 2.0",
