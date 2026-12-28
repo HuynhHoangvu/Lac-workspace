@@ -1,5 +1,5 @@
 // Package doctree answers "how far may the caller go with this folder, document or Drive file?".
-// The rule itself lives in SQL (doc_level, migration 00045) so that listings and search filter with
+// The rule itself lives in SQL (doc_level, migration 00053) so that listings and search filter with
 // exactly the same check as a single open or change.
 package doctree
 
