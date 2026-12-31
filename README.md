@@ -1,37 +1,47 @@
 # Lạc Workspace
 
-An all-in-one workplace app for a company: chat, documents, approvals, attendance, calendar, projects and video meetings, with one login.
+An all-in-one workplace app for a company: sales, chat, documents, approvals, attendance, calendar, projects and video meetings, with one login.
 
-Each person sees a home page made for their role. An employee sees their tasks and leave. A manager sees requests to approve. HR sees who is away.
+Each person sees a home page made for their role. A seller sees the customers to call today. A manager sees requests to approve. HR sees who is away.
+
+[![Watch the demo video](.github/assets/demo.webp)](.github/assets/demo.mp4)
+
+**[Watch the full demo](.github/assets/demo.mp4)** (9 minutes, captions in Vietnamese). It is recorded from the running app: every scene is also an automated check, 75 in total.
 
 **[Open the live demo](https://lac.up.railway.app)**
 
 | Sign in as | Email |
 |---|---|
-| Employee | `an.nguyen@alpha-corp.vn` |
+| Seller | `an.nguyen@alpha-corp.vn` |
 | Department head | `nam.pham@alpha-corp.vn` |
 | HR | `lan.hoang@alpha-corp.vn` |
 | Owner | `owner@lac-demo.vn` |
 
 Password for all: `password123`
 
-![Home page of a department head](.github/assets/desktop.png)
+The demo is shared and holds sample data only. Settings that could lock out other visitors (accounts, members, security, API keys) are read-only there.
 
-![Home, attendance, approvals and chat on a phone](.github/assets/mobile.png)
+![Home page of a sales team lead](.github/assets/desktop.png)
+
+![Sales board](.github/assets/sales.png)
+
+![Home, assistant, calendar and customers on a phone](.github/assets/mobile.png)
 
 ## Features
 
 | Area | What you can do |
 |---|---|
 | Home | See today's work, based on your role |
+| Sales | Track customers and deals on a board, plan the next step, import from Excel, see targets and reports |
 | Approvals | Send requests through several approvers, with conditions, deadlines and automatic escalation |
 | Attendance | Clock in by GPS or QR code, manage shifts and holidays, view monthly timesheets |
-| Calendar | Plan events, book rooms without conflicts, join video meetings |
+| Calendar | Plan events, book rooms without conflicts, get reminders |
+| Video meetings | Waiting room, listen-only mode, raise hand, co-hosts, screen sharing rules |
 | Documents | Edit together in real time, share by folder, restore old versions |
-| Chat | Channels, direct messages, threads and reactions |
+| Chat | Channels, groups, files and mentions, plus a built-in assistant that clocks you in and lists today's work |
 | Projects | Kanban boards, sprints, sub-tasks and a "my tasks" view |
 | More | Forms, custom tables, OKRs, slides, meeting notes, automations |
-| Admin | Members, departments, roles, two-factor sign-in, audit log, API keys, webhooks |
+| Admin | Members, departments, roles, app switches, two-factor sign-in, audit log, API keys, webhooks |
 
 The modules work together. For example, when a leave request is approved, it appears in the timesheet, the team calendar and the HR report.
 
@@ -63,6 +73,8 @@ flowchart LR
 - **Data isolation:** PostgreSQL row-level security keeps each company's data separate.
 - **Reliable events:** chat events are saved with the message, so a crash does not lose them.
 - **Ready to scale:** live updates go through Redis and work across several API servers.
+- **Permissions on the server:** every rule is enforced by the API, not by hiding buttons.
+- **Abuse limits:** sign-in and API calls are rate-limited, and search engines are asked to stay out.
 - **Safe bookings:** the same room cannot be booked twice for the same time.
 - **Responsive:** every screen is checked on phone, tablet and desktop sizes.
 
@@ -121,6 +133,10 @@ docs/api             OpenAPI specification
 - Video meetings and the AI assistant need API keys, so they are off in the live demo.
 - Approval deadlines count calendar hours, not working hours.
 - Not yet tested on physical phones.
+
+## License
+
+All rights reserved. You may read the code and run it to evaluate it, but not copy or reuse it. See [LICENSE](LICENSE).
 
 ## Author
 
