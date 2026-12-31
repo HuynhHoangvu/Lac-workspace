@@ -1,6 +1,6 @@
 import { countOf, usePending } from "../lib/pending";
-import { Suspense, useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Fragment, Suspense, useEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { SLIDE } from "../components/motion";
 import { useWorkspaces } from "../lib/workspaces";
@@ -28,9 +28,6 @@ import {
   IconApps,
   IconHome,
   IconLogout,
-  IconChevronLeft,
-  IconChevronRight,
-  IconArrowRight,
   IconChart,
   IconSearch,
   IconUsers,
@@ -52,6 +49,7 @@ import { dutyOf } from "../lib/crmLogic";
 import { Inbox } from "../components/Inbox";
 import { QuickFind } from "../components/QuickFind";
 import { CopilotBubble } from "../components/CopilotBubble";
+import { NoWorkspace } from "../components/DemoEntry";
 import { Drawer } from "../components/motion";
 import { PageSkeleton } from "../components/PageSkeleton";
 import { startPreloading } from "../lib/preload";
@@ -75,17 +73,7 @@ const dutyTabs: Record<"seller" | "lead" | "director", NavItem[]> = {
   director: [mobileTabs[0], { ...mobileTabs[4], label: "Duyệt" }, { to: "/crm/report", label: "Số liệu", icon: IconChart, product: "crm" }, mobileTabs[1]],
 };
 
-// Core daily apps shown in the desktop sidebar
-const coreDailyNav: NavItem[] = [
-  { to: "/", label: "Bàn làm việc", icon: IconApps },
-  { ...salesItem, label: "Khách hàng" },
-  { to: "/messenger", label: "Tin nhắn", icon: IconMessage, product: "chat" },
-  { to: "/announcements", label: "Thông báo chung", icon: IconRadio },
-  { to: "/attendance", label: "Chấm công", icon: IconClock, product: "attendance" },
-  { to: "/calendar", label: "Lịch & Cuộc họp", icon: IconCalendar, product: "calendar" },
-  { to: "/docs", label: "Tài liệu", icon: IconDocs, product: "docs" },
-  { to: "/approval", label: "Phê duyệt", icon: IconApproval, product: "approval" },
-];
+const homeItem: NavItem = { to: "/", label: "Bàn làm việc", icon: IconApps };
 
 type AppCategory = {
   title: string;
@@ -165,11 +153,9 @@ export function Shell() {
   const { id, set } = useActiveWorkspace();
   const logout = useLogout();
   const location = useLocation();
-  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showMobileMoreDrawer, setShowMobileMoreDrawer] = useState(false);
   const [showWorkspaceMenu, setShowWorkspaceMenu] = useState(false);
 	const [showNotifications, setShowNotifications] = useState(false);
-  const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 	const { data: unread } = useUnreadNotifications();
 	const { rows: pending, messages: unreadMessages } = usePending();
 	const todo = (unread?.todo ?? 0) + countOf(pending);
@@ -179,6 +165,7 @@ export function Shell() {
 	useChatSocket(); // one socket for the whole app: chat, live bell and online status
 	const [showNotificationSettings, setShowNotificationSettings] = useState(false);
   const activeWorkspace = workspaces?.find((w) => w.id === id);
+  const homeless = workspaces?.length === 0 && !["/", "/onboarding", "/settings"].includes(location.pathname);
   const isAdmin = isAdminRole(useMyRole());
   const { data: features } = useFeatures();
   useAutoClockIn(!!features && features.products.attendance !== false);
@@ -189,10 +176,6 @@ export function Shell() {
   const duty = dutyOf(sales);
   const visibleMobileTabs = (duty ? dutyTabs[duty] : mobileTabs).filter(enabled).slice(0, 5);
   const mobileTabPaths = new Set(visibleMobileTabs.map((item) => item.to));
-  const inCategories = new Set(extendedAppCategories.flatMap((c) => c.items.map((i) => i.to)));
-  const remainingCoreNav = coreDailyNav
-    .filter(enabled)
-    .filter((item) => !mobileTabPaths.has(item.to) && !inCategories.has(item.to));
   const remainingCategories = extendedAppCategories
     .map((cat) => ({
       ...cat,
@@ -202,7 +185,12 @@ export function Shell() {
     }))
     .filter((cat) => cat.items.length > 0);
   const hasMoreApps =
-    remainingCoreNav.length > 0 || remainingCategories.length > 0 || isAdmin;
+    remainingCategories.length > 0 || isAdmin;
+  // Until the switches are in, keep the space but do not show apps this company closed.
+  const known = !!features || workspaces?.length === 0;
+  const railGroups = [[homeItem], ...extendedAppCategories.map((c) => c.items.filter(enabled)), isAdmin ? [adminNavItem] : []].filter((g) => g.length > 0);
+  // The longest match wins, so /crm/report does not light up /crm as well.
+  const railActive = railGroups.flat().map((i) => i.to).filter((to) => location.pathname === to || location.pathname.startsWith(`${to}/`)).sort((a, b) => b.length - a.length)[0];
   const isMoreRouteActive =
     !visibleMobileTabs.some(
       (item) =>
@@ -231,7 +219,6 @@ export function Shell() {
 
   // Close popup menus and mobile drawer on navigation
   useEffect(() => {
-    setShowMoreMenu(false);
     setShowMobileMoreDrawer(false);
     setShowWorkspaceMenu(false);
 		setShowNotifications(false);
@@ -432,193 +419,30 @@ export function Shell() {
 
       {/* Main View Area with Desktop Sidebar & Mobile Bottom-Nav */}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row overflow-hidden">
-        {/* Desktop Sidebar (Left side, clean monochrome icons with optional text expand) */}
-        <aside
-          className={`hidden md:flex flex-col justify-between border-r border-slate-200 bg-white py-3 transition-all duration-300 motion-reduce:transition-none ${
-            isSidebarExpanded ? "w-56 px-3" : "w-16 items-center px-1.5"
-          }`}
-        >
-          <div className="flex flex-col gap-2">
-            {/* Core Daily Nav Items */}
-            <nav className="flex flex-col gap-1.5">
-              {coreDailyNav.filter(enabled).map((item) => {
-                const Icon = item.icon;
+        {/* Desktop rail: every app at once, nothing folded away. Entries shrink on short screens; only very low ones scroll. */}
+        <nav aria-label="Ứng dụng" className={`hidden w-14 shrink-0 flex-col items-center border-r border-slate-200 bg-white py-1 no-scrollbar keep-scroll md:flex [@media(max-height:540px)]:overflow-y-auto ${known ? "" : "invisible"}`}>
+          {railGroups.map((items, g) => (
+            <Fragment key={items[0].to}>
+              {g > 0 && <span aria-hidden className="my-0.5 h-px w-8 shrink-0 bg-slate-100" />}
+              {items.map(({ to, label, icon: Icon }) => {
+                const on = to === "/" ? location.pathname === "/" : railActive === to;
                 return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.to === "/"}
-                    title={!isSidebarExpanded ? item.label : undefined}
-                    className={({ isActive }) =>
-                      `group relative flex items-center rounded-xl transition-colors ${
-                        isSidebarExpanded
-                          ? `h-10 w-full gap-3 px-3 ${
-                              isActive
-                                ? "text-white font-semibold"
-                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                            }`
-                          : `h-10 w-10 justify-center ${
-                              isActive
-                                ? "text-white"
-                                : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                            }`
-                      }`
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        {isActive && (
-                          <motion.span
-                            layoutId="desktop-nav-pill"
-                            transition={SLIDE}
-                            className="absolute inset-0 rounded-xl bg-slate-900 shadow-sm"
-                          />
-                        )}
-                        <Icon className="relative z-10 h-5 w-5 shrink-0" />
-                        {item.to === "/messenger" && <ChatCount n={unreadMessages} className={isSidebarExpanded ? "right-3" : "right-0.5 top-0.5"} />}
-                        {isSidebarExpanded && (
-                          <span className="relative z-10 truncate text-xs tracking-tight">{item.label}</span>
-                        )}
-
-                        {/* Tooltip on Hover when collapsed */}
-                        {!isSidebarExpanded && (
-                          <span className="pointer-events-none absolute left-14 z-50 whitespace-nowrap rounded-lg bg-black px-2.5 py-1 text-xs font-medium text-white shadow-xl opacity-0 group-hover:opacity-100 transition-opacity">
-                            {item.label}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </NavLink>
+                  <Link key={to} to={to} aria-label={label} aria-current={on ? "page" : undefined} className={`group relative flex min-h-[26px] w-9 shrink basis-9 items-center justify-center rounded-xl transition-colors ${on ? "text-white" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"}`}>
+                    {on && <motion.span layoutId="desktop-nav-pill" transition={SLIDE} className="absolute inset-0 rounded-xl bg-slate-900 shadow-sm" />}
+                    <Icon className="relative z-10 h-5 w-5 shrink-0" />
+                    {to === "/messenger" && <ChatCount n={unreadMessages} className="right-0 top-0" />}
+                    <span aria-hidden className="pointer-events-none absolute left-12 z-50 whitespace-nowrap rounded-lg bg-black px-2.5 py-1 text-xs font-medium text-white opacity-0 shadow-xl transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">{label}</span>
+                  </Link>
                 );
               })}
-            </nav>
-
-            {/* Divider */}
-            <div className="my-1 h-[1px] w-full bg-slate-100" />
-
-            {/* "Ứng dụng khác" (More Apps) Trigger */}
-            <div className="relative">
-              <button
-                onClick={() => setShowMoreMenu((prev) => !prev)}
-                className={`group relative flex items-center rounded-xl transition-all ${
-                  isSidebarExpanded
-                    ? `h-10 w-full gap-3 px-3 ${
-                        showMoreMenu
-                          ? "bg-slate-900 text-white font-semibold"
-                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                      }`
-                    : `h-10 w-10 justify-center ${
-                        showMoreMenu
-                          ? "bg-slate-900 text-white"
-                          : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                      }`
-                }`}
-                title={!isSidebarExpanded ? "Tất cả ứng dụng khác" : undefined}
-              >
-                <IconMore className="h-5 w-5 shrink-0" />
-                {isSidebarExpanded && (
-                  <span className="truncate text-xs font-medium">Ứng dụng khác</span>
-                )}
-
-                {/* Tooltip on Hover when collapsed */}
-                {!isSidebarExpanded && (
-                  <span className="pointer-events-none absolute left-14 z-50 whitespace-nowrap rounded-lg bg-black px-2.5 py-1 text-xs font-medium text-white shadow-xl opacity-0 group-hover:opacity-100 transition-opacity">
-                    Tất cả ứng dụng khác
-                  </span>
-                )}
-              </button>
-
-              {/* Categorized App Launcher Drawer / Popover */}
-              <AnimatePresence>
-                {showMoreMenu && (
-                  <motion.div
-                    initial={{ opacity: 0, x: -8, scale: 0.97 }}
-                    animate={{ opacity: 1, x: 0, scale: 1 }}
-                    exit={{ opacity: 0, x: -8, scale: 0.97 }}
-                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                    className="absolute top-0 left-14 z-50 w-80 origin-top-left rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl space-y-4 max-h-[85dvh] overflow-y-auto"
-                  >
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                      Kho ứng dụng LẠC
-                    </span>
-                    <NavLink
-                      to="/"
-                      onClick={() => setShowMoreMenu(false)}
-                      className="text-[11px] font-semibold text-slate-500 hover:text-black"
-                    >
-                      Mở Bàn làm việc<IconArrowRight className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" />
-                    </NavLink>
-                  </div>
-
-                  {extendedAppCategories.filter((cat) => cat.items.some(enabled)).map((cat) => (
-                    <div key={cat.title} className="space-y-1">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        {cat.title}
-                      </p>
-                      <div className="grid grid-cols-1 gap-1">
-                        {cat.items.filter(enabled).map((item) => {
-                          const Icon = item.icon;
-                          return (
-                            <NavLink
-                              key={item.to}
-                              to={item.to}
-                              onClick={() => setShowMoreMenu(false)}
-                              className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-black transition-colors"
-                            >
-                              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-                                <Icon className="h-4 w-4" />
-                              </div>
-                              <span className="truncate">{item.label}</span>
-                            </NavLink>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-
-                  {/* Admin link if role allows */}
-                  {isAdmin && (
-                    <div className="pt-2 border-t border-slate-100">
-                      <NavLink
-                        to="/admin"
-                        onClick={() => setShowMoreMenu(false)}
-                        className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-900 hover:text-white transition-colors"
-                      >
-                        <IconShield className="h-4 w-4" />
-                        <span>Trang quản trị hệ thống</span>
-                      </NavLink>
-                    </div>
-                  )}
-                </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          </div>
-
-          {/* Bottom Expand/Collapse Sidebar Toggle */}
-          <div className="pt-2 border-t border-slate-100">
-            <button
-              onClick={() => setIsSidebarExpanded(!isSidebarExpanded)}
-              className={`flex items-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-800 transition-colors ${
-                isSidebarExpanded ? "h-9 w-full gap-2 px-3 text-xs font-medium" : "h-9 w-9 justify-center"
-              }`}
-              title={isSidebarExpanded ? "Thu gọn thanh bên" : "Mở rộng thanh bên"}
-            >
-              {isSidebarExpanded ? (
-                <IconChevronLeft className="h-4 w-4" />
-              ) : (
-                <IconChevronRight className="h-4 w-4" />
-              )}
-              {isSidebarExpanded && <span>Thu gọn thanh bên</span>}
-            </button>
-          </div>
-        </aside>
+            </Fragment>
+          ))}
+        </nav>
 
         {/* Content Outlet */}
         <main className="relative flex-1 min-w-0 overflow-hidden bg-white">
           <Suspense fallback={<PageSkeleton path={location.pathname} />}>
-            <Outlet />
+            {homeless ? <div className="h-full overflow-y-auto bg-slate-50 p-3 md:p-6"><NoWorkspace /></div> : <Outlet />}
           </Suspense>
         </main>
         <MeetingAlert />
@@ -702,45 +526,6 @@ export function Shell() {
         className="md:hidden"
       >
         <div className="space-y-5">
-          {remainingCoreNav.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
-                Không gian & Công việc
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                {remainingCoreNav.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.to === "/"}
-                      onClick={() => setShowMobileMoreDrawer(false)}
-                      className={({ isActive }) =>
-                        `flex min-h-[48px] items-center gap-2.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
-                          isActive
-                            ? "border-black bg-black text-white"
-                            : "border-black/10 bg-neutral-50 text-neutral-800 hover:bg-neutral-100"
-                        }`
-                      }
-                    >
-                      {({ isActive }) => (
-                        <>
-                          <Icon
-                            className={`h-4 w-4 shrink-0 ${
-                              isActive ? "text-white" : "text-neutral-700"
-                            }`}
-                          />
-                          <span className="line-clamp-2 leading-snug">{item.label}</span>
-                        </>
-                      )}
-                    </NavLink>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           {remainingCategories.map((cat) => (
             <div key={cat.title} className="space-y-2">
               <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
@@ -802,12 +587,12 @@ export function Shell() {
 
       {/* Omniscient Floating AI Copilot Bubble with RBAC */}
       <div className={location.pathname.startsWith("/crm") ? "hidden md:contents" : "contents"}>
-        <CopilotBubble />
+        {features?.products.copilot && <CopilotBubble />}
       </div>
       <QuickFind
         open={finding}
         onClose={() => setFinding(false)}
-        pages={[...coreDailyNav, ...extendedAppCategories.flatMap((c) => c.items)].filter(enabled).concat(isAdmin ? [adminNavItem, { to: "/admin/apps/sales", label: "Thiết lập Bán hàng", icon: IconShield, product: undefined }] : [])}
+        pages={[homeItem, ...extendedAppCategories.flatMap((c) => c.items)].filter(enabled).concat(isAdmin ? [adminNavItem, { to: "/admin/apps/sales", label: "Thiết lập Bán hàng", icon: IconShield, product: undefined }] : [])}
       />
     </div>
   );

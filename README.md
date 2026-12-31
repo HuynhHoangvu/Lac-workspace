@@ -10,6 +10,8 @@ Each person sees a home page made for their role. A seller sees the customers to
 
 **[Open the live demo](https://lac.up.railway.app)**
 
+Pick a role on the sign-in page to enter with one click, or sign in yourself:
+
 | Sign in as | Email |
 |---|---|
 | Seller | `an.nguyen@alpha-corp.vn` |
@@ -29,6 +31,8 @@ The demo is shared and holds sample data only. Settings that could lock out othe
 
 ## Features
 
+A new company says what it needs, and only those apps open. The rest can be switched on later.
+
 | Area | What you can do |
 |---|---|
 | Home | See today's work, based on your role |
@@ -40,7 +44,8 @@ The demo is shared and holds sample data only. Settings that could lock out othe
 | Documents | Edit together in real time, share by folder, restore old versions |
 | Chat | Channels, groups, files and mentions, plus a built-in assistant that clocks you in and lists today's work |
 | Projects | Kanban boards, sprints, sub-tasks and a "my tasks" view |
-| More | Forms, custom tables, OKRs, slides, meeting notes, automations |
+| Optional apps | Forms, custom tables, OKRs and the AI assistant. Switched off in the demo company |
+| More | Slides, meeting notes, automations |
 | Admin | Members, departments, roles, app switches, two-factor sign-in, audit log, API keys, webhooks |
 
 The modules work together. For example, when a leave request is approved, it appears in the timesheet, the team calendar and the HR report.

@@ -26,6 +26,11 @@ DECLARE
     c_mkt TEXT := 'conv_chan_mkt';
     c_hr TEXT := 'conv_chan_hr';
 BEGIN
+    -- 0. Apps this company does not use. Their data stays, and the owner can switch them on.
+    INSERT INTO tenant_settings (tenant_id, products)
+    VALUES (tid, '{"okr":false,"forms":false,"base":false,"copilot":false}')
+    ON CONFLICT (tenant_id) DO UPDATE SET products = tenant_settings.products || EXCLUDED.products, updated_at = now();
+
     -- 1. Departments
     INSERT INTO departments (id, tenant_id, name, path)
     VALUES
@@ -118,7 +123,7 @@ BEGIN
     VALUES
         ('00msg_gen_01', c_all, tid, u1, 'TEXT', 'Chào mừng toàn thể anh chị em nhân sự đến với không gian làm việc số LẠC! Chúc mọi người một ngày làm việc tràn đầy năng lượng.', NOW() - INTERVAL '1 day'),
         ('00msg_gen_02', c_all, tid, u8, 'TEXT', 'Nhắc nhở toàn thể nhân viên: Hệ thống chấm công nhận diện GPS và mạng văn phòng đã hoạt động ổn định. Mọi người nhớ check-in vào ca đầy đủ nhé.', NOW() - INTERVAL '3 hours'),
-        ('00msg_gen_03', c_all, tid, u2, 'TEXT', 'Hệ sinh thái phân hệ Quản lý dự án Meegle và OKR Quý 4 đã sẵn sàng phục vụ các khối phòng ban.', NOW() - INTERVAL '10 minutes'),
+        ('00msg_gen_03', c_all, tid, u2, 'TEXT', 'Phần Quản lý dự án đã sẵn sàng phục vụ các khối phòng ban.', NOW() - INTERVAL '10 minutes'),
 
         ('00msg_tech_01', c_tech, tid, u2, 'TEXT', 'Team Tech đã hoàn tất cập nhật phiên bản 2.0 và kiểm thử phân quyền RBAC thành công.', NOW() - INTERVAL '1 hour'),
         ('00msg_tech_02', c_tech, tid, u3, 'TEXT', 'Các API Gateway, Redis Pub/Sub và LiveKit Server đang chạy 100% tài nguyên mượt mà.', NOW() - INTERVAL '25 minutes'),

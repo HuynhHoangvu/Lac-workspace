@@ -4,6 +4,7 @@ import { ApiError } from "../lib/api";
 import { INTRO_KEY, useAuth, useLogin, useOAuthOtp, useProviders } from "../lib/auth";
 import { dropCurtain } from "../lib/curtain";
 import { Turnstile } from "../components/Turnstile";
+import { DemoEntry } from "../components/DemoEntry";
 
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080";
 
@@ -139,6 +140,7 @@ export function LoginPage() {
                 {err && <p className="slate-error" role="alert">{err}</p>}
                 <button className="slate-submit touch-target-row slate-reveal slate-delay-5" type="submit" disabled={busy || (needCaptcha && !!siteKey && !captcha)}>{busy ? <span className="slate-spinner" /> : "Đăng nhập"}</button>
               </form>
+              <DemoEntry />
               <SocialLogin label="hoặc tiếp tục với" next={next} />
               <p className="slate-signup slate-reveal slate-delay-7">Chưa có tài khoản? <Link to="/register" className="inline-flex min-h-[44px] items-center px-1 md:min-h-0">Đăng ký</Link></p>
             </>

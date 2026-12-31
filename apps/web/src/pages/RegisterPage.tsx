@@ -4,6 +4,7 @@ import { ApiError } from "../lib/api";
 import { useLogin, useProviders, useRegister } from "../lib/auth";
 import { dropCurtain } from "../lib/curtain";
 import { Turnstile } from "../components/Turnstile";
+import { DemoEntry } from "../components/DemoEntry";
 import { EyeIcon, SocialLogin, useIntroPlayed } from "./LoginPage";
 
 export function RegisterPage() {
@@ -73,6 +74,7 @@ export function RegisterPage() {
             <button className="slate-submit touch-target-row slate-reveal slate-delay-5" type="submit" disabled={busy || (!!siteKey && !captcha)}>{busy ? <span className="slate-spinner" /> : "Tạo tài khoản"}</button>
           </form>
 
+          <DemoEntry />
           <SocialLogin label="hoặc đăng ký với" />
 
           <p className="slate-signup slate-reveal slate-delay-7">Đã có tài khoản? <Link to="/login" className="inline-flex min-h-[44px] items-center px-1 md:min-h-0">Đăng nhập</Link></p>

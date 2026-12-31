@@ -30,6 +30,7 @@ type Deps struct {
 	OTPTickets *kv.Store
 	SessionTTL time.Duration
 	WebBaseURL string
+	Demo       bool // the public demo: sample accounts open without a password
 }
 
 // New builds the iam Service.
@@ -49,6 +50,7 @@ func New(d Deps) *Service {
 		captcha:    d.Captcha,
 		otpTickets: d.OTPTickets,
 		totpBox:    box,
+		demo:       d.Demo,
 	}
 }
 

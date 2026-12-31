@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -31,12 +32,13 @@ type InvitePolicy interface {
 }
 
 type Service struct {
-	store  *store
-	dir    UserDirectory
-	mail   mail.Sender
-	audit  *audit.Recorder
-	web    string
-	policy InvitePolicy
+	store       *store
+	dir         UserDirectory
+	mail        mail.Sender
+	audit       *audit.Recorder
+	web         string
+	policy      InvitePolicy
+	setProducts func(ctx context.Context, products map[string]bool) error
 	// leaving may refuse a removal, for example because the person still looks after customers.
 	leaving func(ctx context.Context, userID string) error
 }
@@ -62,8 +64,8 @@ func (s *Service) AddServiceMember(ctx context.Context, tenantID, userID, role s
 
 var slugRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$`)
 
-// CreateTenant creates a workspace and makes the caller its OWNER.
-func (s *Service) CreateTenant(ctx context.Context, name, slug string) (Tenant, error) {
+// CreateTenant creates a workspace, makes the caller its OWNER and opens the apps they asked for.
+func (s *Service) CreateTenant(ctx context.Context, name, slug string, products map[string]bool) (Tenant, error) {
 	slug = strings.ToLower(strings.TrimSpace(slug))
 	if !slugRe.MatchString(slug) {
 		return Tenant{}, apperr.Validation.WithFields(map[string]any{"slug": "3-40 chars, a-z 0-9 -"})
@@ -74,8 +76,14 @@ func (s *Service) CreateTenant(ctx context.Context, name, slug string) (Tenant, 
 		return Tenant{}, err
 	}
 	// Audit within the new tenant scope.
-	s.audit.Record(reqctx.WithTenant(ctx, reqctx.Tenant{ID: t.ID, Role: "OWNER"}),
-		"workspace.created", "workspace", t.ID, map[string]any{"slug": slug})
+	tctx := reqctx.WithTenant(ctx, reqctx.Tenant{ID: t.ID, Role: "OWNER"})
+	s.audit.Record(tctx, "workspace.created", "workspace", t.ID, map[string]any{"slug": slug})
+	if len(products) > 0 && s.setProducts != nil {
+		// The workspace exists by now. Failing here leaves every app on, which the owner can change.
+		if err := s.setProducts(tctx, products); err != nil {
+			slog.ErrorContext(ctx, "apps not set for the new workspace", "tenant", t.ID, "err", err)
+		}
+	}
 	return t, nil
 }
 

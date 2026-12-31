@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import { useFeatures } from "../../lib/admin";
 import { useAuth } from "../../lib/auth";
 import { useApprovalAction } from "../../lib/approval";
 import { crm, openCrm, useCrmAction, useDeal, useDeals, useSummary, type Deal, type Me, type PersonSum } from "../../lib/crm";
@@ -104,6 +105,8 @@ export function SalesHome({ duty, me }: { duty: Duty; me: Me }) {
 
 function Agenda() {
   const { data: h } = useHome();
+  const { data: features } = useFeatures();
+  if (features?.products.calendar === false) return null;
   const now = Date.now();
   const items = h?.events?.items ?? [];
   const next = items.find((e) => e.at && Date.parse(e.at) > now)?.id;

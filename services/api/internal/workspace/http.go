@@ -22,6 +22,8 @@ type handler struct {
 type createTenantReq struct {
 	Name string `json:"name" validate:"required,min=1,max=120"`
 	Slug string `json:"slug" validate:"required,min=3,max=40"`
+	// Products switches apps on or off from the start; missing ones stay on.
+	Products map[string]bool `json:"products" validate:"max=50"`
 }
 type updateTenantReq struct {
 	Name    string  `json:"name" validate:"required,min=1,max=120"`
@@ -100,7 +102,7 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	t, err := h.svc.CreateTenant(r.Context(), in.Name, in.Slug)
+	t, err := h.svc.CreateTenant(r.Context(), in.Name, in.Slug, in.Products)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return

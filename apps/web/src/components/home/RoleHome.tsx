@@ -55,8 +55,9 @@ const rows = (b: HomeBlock | undefined, link: (i: HomeItem) => string, right: (i
 
 /** `sales` homes already show the calendar, and a lead's or director's one the approvals. */
 export function RoleHome({ sales, approvalsShown }: { sales: boolean; approvalsShown: boolean }) {
-  const { data: h } = useHome();
-  if (!h) return <div className="h-40 animate-pulse rounded-2xl bg-slate-50" aria-hidden />;
+  const { data: h, isLoading } = useHome();
+  // Without a workspace nothing loads, so there is nothing to wait for either.
+  if (!h) return isLoading ? <div className="h-40 animate-pulse rounded-2xl bg-slate-50" aria-hidden /> : null;
   const lead = h.role.head || h.role.hr || h.role.admin;
   const cards: ReactNode[] = [];
 

@@ -98,11 +98,16 @@ func New(ctx context.Context, d Deps) http.Handler {
 		Captcha:    iam.Turnstile{SiteKey: cfg.TurnstileSiteKey, SecretKey: cfg.TurnstileSecretKey},
 		OTPTickets: kv.New(d.Redis, "oauth:otp:"),
 		SessionTTL: cfg.SessionTTL, WebBaseURL: cfg.WebBaseURL,
+		Demo: os.Getenv("DEMO_SEED") == "true",
 	})
 	adminSvc := admin.New(admin.Deps{DB: d.DB, Audit: auditor, Mail: d.Mail, WebBaseURL: cfg.WebBaseURL})
 	wsSvc := workspace.New(workspace.Deps{
 		DB: d.DB, Directory: iamSvc, Mail: d.Mail, Audit: auditor, WebBaseURL: cfg.WebBaseURL,
 		Policy: adminSvc,
+		SetProducts: func(ctx context.Context, products map[string]bool) error {
+			_, err := adminSvc.UpdateProducts(ctx, products)
+			return err
+		},
 	})
 	filesSvc := files.New(files.Deps{DB: d.DB, Storage: d.Storage})
 	chatSvc := chat.New(chat.Deps{

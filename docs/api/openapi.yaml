@@ -283,7 +283,25 @@ paths:
                 properties:
                   data:
                     type: object
-                    properties: { google: { type: boolean } }
+                    properties: { google: { type: boolean }, demo: { type: boolean } }
+
+  /auth/demo:
+    post:
+      tags: [auth]
+      security: []
+      description: Public demo only. Signs in as one of the sample people without a password. 404 everywhere else.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [seller, lead, hr, owner] }
+      responses:
+        "200": { description: signed in, session cookie set }
+        "404": { $ref: "#/components/responses/Error" }
 
   /auth/oauth/{provider}:
     get:
@@ -356,6 +374,7 @@ paths:
               properties:
                 name: { type: string }
                 slug: { type: string, pattern: "^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$" }
+                products: { type: object, additionalProperties: { type: boolean }, description: Apps to switch on or off from the start. Missing ones stay on. }
       responses:
         "201": { $ref: "#/components/responses/Tenant" }
         "409": { $ref: "#/components/responses/Error" }

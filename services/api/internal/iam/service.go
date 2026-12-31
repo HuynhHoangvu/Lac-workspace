@@ -36,6 +36,7 @@ type Service struct {
 	oauth      *OAuth // nil when no provider is configured
 	sessionTTL time.Duration
 	webBaseURL string
+	demo       bool
 	captcha    Turnstile
 	otpTickets *kv.Store // external sign-ins that still owe a second factor
 	totpBox    *totp.Box // nil when TOTP_ENC_KEY is unset: 2FA cannot be enabled

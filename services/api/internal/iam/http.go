@@ -303,6 +303,7 @@ func (h *handler) providers(w http.ResponseWriter, _ *http.Request) {
 		"google":             h.svc.OAuthProviderEnabled("google"),
 		"facebook":           h.svc.OAuthProviderEnabled("facebook"),
 		"turnstile_site_key": siteKey,
+		"demo":               h.svc.demo,
 	})
 }
 
@@ -403,6 +404,7 @@ func (h *handler) routes(r chi.Router, requireAuth func(http.Handler) http.Handl
 	r.Route("/auth", func(a chi.Router) {
 		a.Post("/register", h.register)
 		a.Post("/login", h.login)
+		a.Post("/demo", h.enterDemo)
 		a.Post("/logout", h.logout)
 		a.Post("/verify-email", h.verifyEmail)
 		a.Post("/password/forgot", h.forgotPassword)

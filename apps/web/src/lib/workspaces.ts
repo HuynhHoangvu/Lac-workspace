@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
+import type { ProductKey } from "./admin";
 import type { Role } from "./workspaceAdmin";
 
 export type Workspace = {
@@ -22,7 +23,7 @@ export function useWorkspaces() {
 export function useCreateWorkspace() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { name: string; slug: string }) =>
+    mutationFn: (input: { name: string; slug: string; products: Record<ProductKey, boolean> }) =>
       api<Workspace>("/workspaces", { method: "POST", body: JSON.stringify(input) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: key }),
   });

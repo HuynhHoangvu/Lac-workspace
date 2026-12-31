@@ -4,6 +4,7 @@
 package workspace
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -22,16 +23,19 @@ type Deps struct {
 	Audit      *audit.Recorder
 	WebBaseURL string
 	Policy     InvitePolicy // optional; nil allows every invite
+	// SetProducts switches apps on or off in the workspace of ctx; nil leaves all on.
+	SetProducts func(ctx context.Context, products map[string]bool) error
 }
 
 func New(d Deps) *Service {
 	return &Service{
-		store:  &store{db: d.DB},
-		dir:    d.Directory,
-		mail:   d.Mail,
-		audit:  d.Audit,
-		web:    d.WebBaseURL,
-		policy: d.Policy,
+		store:       &store{db: d.DB},
+		dir:         d.Directory,
+		mail:        d.Mail,
+		audit:       d.Audit,
+		web:         d.WebBaseURL,
+		policy:      d.Policy,
+		setProducts: d.SetProducts,
 	}
 }
 

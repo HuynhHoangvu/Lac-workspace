@@ -83,6 +83,20 @@ export function useLogin() {
   });
 }
 
+export type DemoRole = "seller" | "lead" | "hr" | "owner";
+
+export function useEnterDemo() {
+  return useMutation({
+    mutationFn: (role: DemoRole) => api<Me>("/auth/demo", { method: "POST", body: JSON.stringify({ role }) }),
+    meta: { silent: true },
+    // A full load: someone else may be signed in already, and nothing of theirs may stay.
+    onSuccess: async () => {
+      await dropCurtain();
+      window.location.assign("/");
+    },
+  });
+}
+
 export function useRegister() {
   return useMutation({
     mutationFn: (input: { email: string; password: string; name: string; captcha?: string }) =>
@@ -94,7 +108,7 @@ export function useRegister() {
 export function useProviders() {
   return useQuery({
     queryKey: ["auth-providers"],
-    queryFn: () => api<{ google: boolean; facebook: boolean; turnstile_site_key: string }>("/auth/providers"),
+    queryFn: () => api<{ google: boolean; facebook: boolean; turnstile_site_key: string; demo?: boolean }>("/auth/providers"),
     staleTime: 5 * 60_000,
   });
 }
