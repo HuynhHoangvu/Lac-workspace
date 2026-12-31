@@ -2221,6 +2221,51 @@ paths:
         "204": { description: Done }
         "403": { $ref: "#/components/responses/Error" }
 
+  /meetings/{meetingID}/alive:
+    post:
+      tags: [meetings]
+      description: Built-in video (no LiveKit). Stay in the room; answers who is inside and what each may send.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { session: { type: string } } }
+      responses:
+        "200": { description: "gone (why the tab is out, or empty) and peers" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /meetings/{meetingID}/leave:
+    post:
+      tags: [meetings]
+      description: Built-in video. Take this tab out of the room.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { session: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /meetings/{meetingID}/signal:
+    post:
+      tags: [meetings]
+      description: Built-in video. Pass a WebRTC offer or answer to someone in the same room.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { session: { type: string }, to: { type: string }, to_session: { type: string }, kind: { type: string, enum: [offer, answer] }, n: { type: integer }, sdp: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+
   /meetings/{meetingID}/hand:
     post:
       tags: [meetings]

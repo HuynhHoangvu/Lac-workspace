@@ -80,6 +80,7 @@ type lkTrack struct {
 type lkParticipant struct {
 	Identity string    `json:"identity"`
 	Name     string    `json:"name"`
+	Session  string    `json:"-"` // built-in video only
 	Tracks   []lkTrack `json:"tracks"`
 }
 
@@ -110,6 +111,9 @@ type RoomDTO struct {
 
 // inside asks the video server who is in the room. No room yet means nobody.
 func (s *Service) inside(ctx context.Context, m Meeting) ([]lkParticipant, error) {
+	if s.builtIn() {
+		return s.store.inside(ctx, m)
+	}
 	var res struct {
 		Participants []lkParticipant `json:"participants"`
 	}
@@ -197,6 +201,10 @@ func (s *Service) Mute(ctx context.Context, meetingID, identity string) error {
 	if err != nil {
 		return err
 	}
+	if s.builtIn() {
+		s.push(ctx, m, identity, map[string]any{"kind": "mute"})
+		return nil
+	}
 	var p struct {
 		Tracks []lkTrack `json:"tracks"`
 	}
@@ -232,6 +240,13 @@ func (s *Service) Remove(ctx context.Context, meetingID, identity string) error 
 		}
 	}
 	defer s.changed(ctx, m, identity)
+	if s.builtIn() {
+		if err := s.store.clearSession(ctx, m, identity, ""); err != nil {
+			return apperr.Internal.WithCause(err)
+		}
+		s.push(ctx, m, identity, map[string]any{"kind": "refresh"})
+		return nil
+	}
 	if err := s.roomAPI(ctx, "RemoveParticipant", m.RoomName, map[string]any{"room": m.RoomName, "identity": identity}, nil); err != nil && !errors.Is(err, errGone) {
 		return lkErr(err)
 	}
@@ -243,6 +258,19 @@ func (s *Service) End(ctx context.Context, meetingID string) error {
 	m, _, err := s.hostMeeting(ctx, meetingID)
 	if err != nil {
 		return err
+	}
+	if s.builtIn() {
+		inside, err := s.store.inside(ctx, m)
+		if err == nil {
+			err = s.store.clearSession(ctx, m, "", "")
+		}
+		if err != nil {
+			return apperr.Internal.WithCause(err)
+		}
+		for _, p := range inside {
+			s.push(ctx, m, p.Identity, map[string]any{"kind": "refresh"})
+		}
+		return nil
 	}
 	if err := s.roomAPI(ctx, "DeleteRoom", m.RoomName, map[string]any{"room": m.RoomName}, nil); err != nil && !errors.Is(err, errGone) {
 		return lkErr(err)

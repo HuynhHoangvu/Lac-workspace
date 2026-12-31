@@ -36,7 +36,7 @@ The demo is shared and holds sample data only. Settings that could lock out othe
 | Approvals | Send requests through several approvers, with conditions, deadlines and automatic escalation |
 | Attendance | Clock in by GPS or QR code, manage shifts and holidays, view monthly timesheets |
 | Calendar | Plan events, book rooms without conflicts, get reminders |
-| Video meetings | Waiting room, listen-only mode, raise hand, co-hosts, screen sharing rules |
+| Video meetings | Up to 6 people, browser to browser: waiting room, listen-only mode, raise hand, co-hosts, screen sharing rules |
 | Documents | Edit together in real time, share by folder, restore old versions |
 | Chat | Channels, groups, files and mentions, plus a built-in assistant that clocks you in and lists today's work |
 | Projects | Kanban boards, sprints, sub-tasks and a "my tasks" view |
@@ -51,7 +51,7 @@ The modules work together. For example, when a leave request is approved, it app
 |---|---|
 | Web | React, TypeScript, Vite, Tailwind CSS, TanStack Query |
 | API | Go, chi, PostgreSQL, Redis |
-| Real time | WebSocket, Yjs, LiveKit |
+| Real time | WebSocket, Yjs, WebRTC |
 | Files | MinIO / S3 |
 | Delivery | Docker, GitHub Actions, Railway |
 
@@ -61,7 +61,7 @@ The modules work together. For example, when a leave request is approved, it app
 flowchart LR
   Web[React web app] -->|REST + WebSocket| API[Go API]
   Web -->|Document editing| RT[Realtime service]
-  Web -->|Video| LK[LiveKit]
+  Web <-->|Video, browser to browser| Web2[Another browser]
   RT --> API
   API --> PG[(PostgreSQL)]
   API --> RD[(Redis)]
@@ -75,6 +75,7 @@ flowchart LR
 - **Ready to scale:** live updates go through Redis and work across several API servers.
 - **Permissions on the server:** every rule is enforced by the API, not by hiding buttons.
 - **Abuse limits:** sign-in and API calls are rate-limited, and search engines are asked to stay out.
+- **Own video calls:** WebRTC straight between browsers, with reconnects and host rights; LiveKit is an option for bigger rooms.
 - **Safe bookings:** the same room cannot be booked twice for the same time.
 - **Responsive:** every screen is checked on phone, tablet and desktop sizes.
 
@@ -130,7 +131,8 @@ docs/api             OpenAPI specification
 
 ## Current limits
 
-- Video meetings and the AI assistant need API keys, so they are off in the live demo.
+- Built-in video meetings hold 6 people, and some company networks block direct connections (a TURN server can be added).
+- The AI assistant needs an API key, so it is off in the live demo.
 - Approval deadlines count calendar hours, not working hours.
 - Not yet tested on physical phones.
 

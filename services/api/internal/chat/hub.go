@@ -218,6 +218,11 @@ func (h *Hub) NotifyUsers(ctx context.Context, tenantID string, userIDs []string
 	h.Publish(ctx, Envelope{Type: "notification.new", TenantID: tenantID, ToUsers: userIDs})
 }
 
+// Signal hands data to one person's open tabs, for a video call between browsers.
+func (h *Hub) Signal(ctx context.Context, tenantID, userID string, data any) {
+	h.Publish(ctx, Envelope{Type: "meeting.signal", TenantID: tenantID, ToUsers: []string{userID}, Data: data})
+}
+
 // Changed tells these people's open screens that something under topic (approval, attendance,
 // calendar) changed; the app reloads that part through the API, which still checks access.
 func (h *Hub) Changed(ctx context.Context, tenantID string, userIDs []string, topic string) {

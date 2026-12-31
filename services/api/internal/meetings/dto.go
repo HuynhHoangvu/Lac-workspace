@@ -1,6 +1,9 @@
 package meetings
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type MeetingDTO struct {
 	ID        string     `json:"id"`
@@ -31,4 +34,9 @@ type TokenDTO struct {
 	URL      string `json:"url"`
 	RoomName string `json:"room_name"`
 	Identity string `json:"identity"`
+
+	// Built-in video: Token is the tab's session, media goes straight between browsers.
+	BuiltIn    bool            `json:"built_in"`
+	Name       string          `json:"name,omitempty"`
+	ICEServers json.RawMessage `json:"ice_servers,omitempty"`
 }

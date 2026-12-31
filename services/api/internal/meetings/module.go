@@ -22,6 +22,10 @@ type Deps struct {
 	TokenTTL         time.Duration
 	// Live refreshes the open screens of these people (optional).
 	Live func(ctx context.Context, tenantID string, userIDs []string, topic string)
+	// Signal hands data to one person's open tabs: how two browsers of a built-in room find each other.
+	Signal func(ctx context.Context, tenantID, userID string, data any)
+	// ICEServers is a JSON list of RTCIceServer (optional): add a TURN server here.
+	ICEServers string
 }
 
 func New(d Deps) *Service {
@@ -33,6 +37,8 @@ func New(d Deps) *Service {
 		apiKey:     d.LiveKitAPIKey,
 		apiSecret:  d.LiveKitAPISecret,
 		tokenTTL:   d.TokenTTL,
+		signal:     d.Signal,
+		ice:        iceServers(d.ICEServers),
 	}
 }
 

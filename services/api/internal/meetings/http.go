@@ -110,6 +110,50 @@ func (h *handler) hand(w http.ResponseWriter, r *http.Request) {
 	httpx.NoContent(w)
 }
 
+type sessionReq struct {
+	Session string `json:"session" validate:"required,max=64"`
+}
+
+func (h *handler) alive(w http.ResponseWriter, r *http.Request) {
+	var in sessionReq
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	out, err := h.svc.Alive(r.Context(), chi.URLParam(r, "meetingID"), in.Session)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.OK(w, out)
+}
+
+func (h *handler) leave(w http.ResponseWriter, r *http.Request) {
+	var in sessionReq
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if err := h.svc.Leave(r.Context(), chi.URLParam(r, "meetingID"), in.Session); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
+}
+
+func (h *handler) signal(w http.ResponseWriter, r *http.Request) {
+	var in SignalIn
+	if err := httpx.Decode(r, &in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if err := h.svc.Signal(r.Context(), chi.URLParam(r, "meetingID"), in); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.NoContent(w)
+}
+
 func (h *handler) end(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.End(r.Context(), chi.URLParam(r, "meetingID")); err != nil {
 		httpx.Fail(w, r, err)
@@ -123,6 +167,9 @@ func (h *handler) routes(r chi.Router) {
 	r.Post("/", h.create)
 	r.Get("/{meetingID}", h.room)
 	r.Post("/{meetingID}/token", h.token)
+	r.Post("/{meetingID}/alive", h.alive)
+	r.Post("/{meetingID}/leave", h.leave)
+	r.Post("/{meetingID}/signal", h.signal)
 	r.Post("/{meetingID}/mute", h.participant((*Service).Mute))
 	r.Post("/{meetingID}/remove", h.participant((*Service).Remove))
 	r.Post("/{meetingID}/admit", h.participant((*Service).Admit))

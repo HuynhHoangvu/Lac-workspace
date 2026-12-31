@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useActiveWorkspace } from "./activeWorkspace";
 import { msgKey, type Message } from "./chat";
 import { invalidateMeegle } from "./meegle";
+import { SIGNAL_EVENT } from "./meetingSignal";
+import { openRoom } from "./meetings";
 
 // Empty VITE_API_BASE_URL = same-origin deploy (single container).
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080") || window.location.origin;
@@ -17,6 +19,7 @@ type Envelope = {
     | "read"
     | "members.changed"
     | "notification.new"
+    | "meeting.signal"
     | "changed";
   conversation_id: string;
   data: unknown;
@@ -68,6 +71,10 @@ export function useChatSocket() {
     };
 
     const apply = (env: Envelope) => {
+      if (env.type === "meeting.signal") {
+        window.dispatchEvent(new CustomEvent(SIGNAL_EVENT, { detail: env.data }));
+        return;
+      }
       if (env.type === "changed") {
         // Another module changed something this person sees: reload that part (the API checks access).
         const topic = (env.data as { topic?: string })?.topic;
@@ -79,6 +86,7 @@ export function useChatSocket() {
           if (!qc.isMutating({ mutationKey: ["crm"] })) void qc.invalidateQueries({ queryKey: ["crm", ws] });
         } else if (topic === "meeting") {
           void qc.invalidateQueries({ queryKey: ["meeting-room"] });
+          if (openRoom.id) window.dispatchEvent(new CustomEvent(SIGNAL_EVENT, { detail: { kind: "refresh", meeting_id: openRoom.id } }));
         } else if (topic === "meegle") {
           void invalidateMeegle(qc);
         } else if (topic === "automation") {

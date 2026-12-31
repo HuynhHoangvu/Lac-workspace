@@ -180,16 +180,13 @@ func (s *store) freshen(ctx context.Context, m Meeting) error {
 	})
 }
 
-// label is the name others see in the room: "Name · Department".
+// labelSQL is the name others see in the room, "Name · Department", for user u of tenant $1.
+const labelSQL = `COALESCE(u.display_name, '') || COALESCE((SELECT ' · ' || d.name FROM department_members dm
+	JOIN departments d ON d.id = dm.department_id
+	WHERE dm.tenant_id = $1 AND dm.user_id = u.id ORDER BY dm.role = 'MEMBER', d.name LIMIT 1), '')`
+
 func (s *store) label(ctx context.Context, tenantID, userID string) (string, error) {
-	var name, dept string
-	err := s.db.QueryRow(ctx, `
-		SELECT COALESCE(u.display_name, ''), COALESCE((SELECT d.name FROM department_members dm
-			JOIN departments d ON d.id = dm.department_id
-			WHERE dm.tenant_id = $1 AND dm.user_id = u.id ORDER BY dm.role = 'MEMBER', d.name LIMIT 1), '')
-		FROM users u WHERE u.id = $2`, tenantID, userID).Scan(&name, &dept)
-	if dept != "" {
-		name += " · " + dept
-	}
+	var name string
+	err := s.db.QueryRow(ctx, `SELECT `+labelSQL+` FROM users u WHERE u.id = $2`, tenantID, userID).Scan(&name)
 	return name, err
 }

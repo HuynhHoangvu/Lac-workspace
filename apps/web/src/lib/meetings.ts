@@ -23,6 +23,9 @@ export type MeetingToken = {
   url: string;
   room_name: string;
   identity: string;
+  built_in: boolean; // no video server: browsers connect to each other, token is this tab's session
+  name?: string;
+  ice_servers?: RTCIceServer[];
 };
 
 const meetingsKey = (ws: string) => ["meetings", ws] as const;

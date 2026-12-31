@@ -112,7 +112,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 	go chatSvc.Hub().Run(ctx)
 	docsSvc := docs.New(docs.Deps{DB: d.DB, Redis: d.Redis, Bus: bus, SidecarURL: cfg.RealtimeSidecarURL})
 	meetingsSvc := meetings.New(meetings.Deps{
-		DB: d.DB, Live: chatSvc.Hub().Changed,
+		DB: d.DB, Live: chatSvc.Hub().Changed, Signal: chatSvc.Hub().Signal, ICEServers: os.Getenv("ICE_SERVERS"),
 		LiveKitURL:       os.Getenv("LIVEKIT_PUBLIC_URL"),
 		LiveKitAPIURL:    os.Getenv("LIVEKIT_URL"),
 		LiveKitAPIKey:    os.Getenv("LIVEKIT_API_KEY"),

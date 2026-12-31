@@ -128,6 +128,9 @@ func (s *Service) SetRules(ctx context.Context, meetingID string, in Settings) e
 
 // applyRights tells the video server what these people may send now. It cuts off what they lost.
 func (s *Service) applyRights(ctx context.Context, m Meeting, ids []string) error {
+	if s.builtIn() {
+		return nil // the browsers read the new rights from Alive, which changed tells them to call
+	}
 	ps, err := s.store.people(ctx, m, ids)
 	if err != nil {
 		return apperr.Internal.WithCause(err)

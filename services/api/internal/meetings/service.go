@@ -1,9 +1,10 @@
-// Package meetings manages meeting room lifecycle and mints LiveKit access
-// tokens for joining a room (blueprint §7, §8).
+// Package meetings manages meeting rooms: who gets in and what they may do. Video runs straight between
+// the browsers (peer.go), or through LiveKit when its keys are set (host.go, token.go).
 package meetings
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -12,8 +13,8 @@ import (
 	"github.com/lark-platform/api/shared/reqctx"
 )
 
-// errNoVideo: the server has no LiveKit keys, so rooms cannot open. Shown as is in the meeting screen.
-var errNoVideo = apperr.New(http.StatusServiceUnavailable, "VIDEO_NOT_CONFIGURED", "Họp video chưa được bật trên máy chủ này (thiếu khóa LiveKit)")
+// errNoVideo: LiveKit keys without an address, so rooms cannot open. Shown as is in the meeting screen.
+var errNoVideo = apperr.New(http.StatusServiceUnavailable, "VIDEO_NOT_CONFIGURED", "Họp video chưa được bật trên máy chủ này (thiếu địa chỉ LiveKit)")
 
 type Service struct {
 	store      *store
@@ -24,6 +25,8 @@ type Service struct {
 	tokenTTL   time.Duration
 	onJoin     func(ctx context.Context, meetingID string)
 	live       func(ctx context.Context, tenantID string, userIDs []string, topic string)
+	signal     func(ctx context.Context, tenantID, userID string, data any)
+	ice        json.RawMessage
 }
 
 // OnJoin registers a hook run each time someone is let into a room (calendar
@@ -69,9 +72,6 @@ func (s *Service) IssueToken(ctx context.Context, meetingID string) (TokenDTO, e
 	if err != nil {
 		return TokenDTO{}, err
 	}
-	if s.apiKey == "" || s.apiSecret == "" {
-		return TokenDTO{}, errNoVideo
-	}
 	identity := reqctx.UserID(ctx)
 	r, in, err := s.enter(ctx, &m, identity)
 	if err != nil {
@@ -83,6 +83,13 @@ func (s *Service) IssueToken(ctx context.Context, meetingID string) (TokenDTO, e
 	name, err := s.store.label(ctx, m.TenantID, identity)
 	if err != nil || name == "" {
 		name = identity
+	}
+	if s.builtIn() {
+		out, err := s.enterPeer(ctx, m, identity, name)
+		if err == nil && s.onJoin != nil {
+			s.onJoin(ctx, m.ID)
+		}
+		return out, err
 	}
 	tok, err := mintLiveKitJWT(s.apiKey, s.apiSecret, identity, name, s.ttl(), map[string]any{
 		"room": m.RoomName, "roomJoin": true, "canPublish": r.Speak, "canPublishSources": r.sources(), "canSubscribe": true, "canPublishData": true,

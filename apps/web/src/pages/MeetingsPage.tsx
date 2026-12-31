@@ -4,7 +4,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DisconnectReason,
-  LocalParticipant,
   LocalTrackPublication,
   Participant,
   RemoteTrackPublication,
@@ -17,6 +16,7 @@ import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useAuth } from "../lib/auth";
 import { useOccurrences, type Occurrence } from "../lib/calendar";
 import { useHostAction, useMeetingRoom, useMeetingRules, useMeetingToken, useRaiseHand, openRoom, type HostAction, type MeetingToken } from "../lib/meetings";
+import { PeerRoom } from "../lib/peerRoom";
 import { HostPanel } from "../components/meetings/HostPanel";
 import { useMembers } from "../lib/workspaceAdmin";
 import { EventForm } from "../components/calendar/EventModals";
@@ -26,6 +26,7 @@ import { IconHand, IconUsers, IconMeetings, IconPlus, IconMic, IconMicOff, IconV
 import { toast } from "sonner";
 
 type Active = { id: string; title: string };
+type PeerLink = "ok" | "connecting" | "failed";
 type Join = { mic: boolean; cam: boolean; tok: MeetingToken };
 
 const pill = (on: boolean) =>
@@ -45,6 +46,7 @@ function ParticipantTile({
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [shows, setShows] = useState<"" | "camera" | "screen">("");
+  const { link } = participant as { link?: PeerLink }; // built-in video only
 
   useEffect(() => {
     const attachAll = () => {
@@ -68,6 +70,11 @@ function ParticipantTile({
     <div className={`relative aspect-video overflow-hidden rounded-lg bg-gray-900 ${participant.isSpeaking ? "ring-2 ring-emerald-400" : ""}`}>
       <video ref={videoRef} autoPlay playsInline muted={isLocal} className={`h-full w-full ${shows === "screen" ? "object-contain" : "object-cover"} ${shows ? "" : "invisible"}`} />
       {!shows && <span className="absolute inset-0 flex items-center justify-center text-3xl font-light text-gray-400">{(participant.name || "?").split(" · ")[0].split(" ").pop()?.[0]}</span>}
+      {(link === "connecting" || link === "failed") && (
+        <span role="status" className="absolute inset-x-2 top-2 rounded bg-black/70 px-2 py-1 text-center text-xs text-white">
+          {link === "failed" ? "Mạng của một trong hai bên chặn kết nối. Thử đổi Wi-Fi hoặc 4G." : "Đang nối…"}
+        </span>
+      )}
       {hand && <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-1 text-xs font-semibold text-black"><IconHand className="h-3.5 w-3.5" /> Giơ tay</span>}
       {!isLocal && <audio ref={audioRef} autoPlay />}
       <div className="absolute bottom-1 left-2 max-w-[70%] truncate rounded bg-black/50 px-2 py-0.5 text-xs text-white">
@@ -216,7 +223,7 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
     (async () => {
       try {
         const tok = join.tok;
-        const r = new Room({ adaptiveStream: true, dynacast: true });
+        const r = tok.built_in ? (new PeerRoom(meeting.id, tok) as unknown as Room) : new Room({ adaptiveStream: true, dynacast: true });
         activeRoom = r;
         const refresh = () => {
           if (cancelled) return;
@@ -234,7 +241,7 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
           r.on(ev, refresh);
         // The host muted me: keep the button honest.
         r.on(RoomEvent.TrackMuted, (pub, p) => {
-          if (p instanceof LocalParticipant && pub.kind === Track.Kind.Audio) setMicOn(false);
+          if (p.isLocal && pub.kind === Track.Kind.Audio) setMicOn(false);
         });
         // The video server decides what I may send; the buttons follow it.
         const rights = () => {
@@ -244,7 +251,7 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
           return { speak, share: speak && (!src.length || src.includes(SCREEN_SHARE)) };
         };
         r.on(RoomEvent.ParticipantPermissionsChanged, (_old, p) => {
-          if (cancelled || !(p instanceof LocalParticipant)) return;
+          if (cancelled || !p.isLocal) return;
           const now = rights();
           setMay((was) => {
             if (!was.speak && now.speak) toast("Bạn được nói rồi", { id: "floor", description: "Bấm nút mic để bật." });
@@ -262,7 +269,8 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
           if (cancelled) return;
           if (reason === DisconnectReason.ROOM_DELETED) toast.info("Người chủ trì đã kết thúc cuộc họp");
           if (reason === DisconnectReason.PARTICIPANT_REMOVED) toast.info("Bạn đã được mời ra khỏi phòng");
-          if (reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.PARTICIPANT_REMOVED) onLeave();
+          if (reason === DisconnectReason.DUPLICATE_IDENTITY) toast.info("Bạn vừa vào phòng này từ một nơi khác");
+          if (reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.PARTICIPANT_REMOVED || reason === DisconnectReason.DUPLICATE_IDENTITY) onLeave();
         });
         await r.connect(tok.url, tok.token);
         const first = rights();
@@ -410,7 +418,7 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
       <div className={`grid min-w-0 flex-1 content-start gap-2 sm:grid-cols-2 sm:gap-3 ${participants.length > 2 ? "grid-cols-2" : "grid-cols-1"} ${panel ? "" : "lg:grid-cols-3"}`}>
         {participants.length === 0 && <p className="text-sm text-gray-500">Đang kết nối…</p>}
         {participants.map((p) => {
-          const local = p instanceof LocalParticipant;
+          const local = p.isLocal;
           return (
             <ParticipantTile
               key={p.sid || p.identity}
