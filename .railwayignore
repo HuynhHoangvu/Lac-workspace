@@ -11,4 +11,6 @@ apps/mobile
 .env.*
 *.pdf
 *.dump
-video
+/video
+/.github
+/docs
