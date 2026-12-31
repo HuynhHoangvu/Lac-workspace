@@ -5,6 +5,8 @@ RUN npm install -g pnpm@9.15.0
 COPY apps/web/package.json apps/web/pnpm-lock.yaml* ./
 RUN pnpm install --no-frozen-lockfile
 COPY apps/web/ ./
+# The demo video is too big for the Railway upload, so it comes from the public repo; without it the app still builds.
+RUN [ -f public/demo.mp4 ] || wget -qO public/demo.mp4 https://raw.githubusercontent.com/HuynhHoangvu/Lac-workspace/main/apps/web/public/demo.mp4 || rm -f public/demo.mp4
 ENV VITE_API_BASE_URL= VITE_REALTIME_URL=
 RUN pnpm build
 
