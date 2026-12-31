@@ -23,7 +23,7 @@ export function IntegrationsPage() {
 
   return (
     <div className="h-full overflow-y-auto bg-slate-50/60 p-4 pb-10 safe-bottom-nav md:p-8">
-      <div className="mx-auto max-w-4xl space-y-6">
+      <div className="enter mx-auto max-w-4xl space-y-6">
         <header className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Nền tảng mở & Tích hợp</p>
           <h1 className="mt-1 text-xl sm:text-2xl font-semibold tracking-tight text-slate-950">Ứng dụng & Tích hợp (Open Platform)</h1>
@@ -189,7 +189,7 @@ function ApiKeys() {
 
       <div className="border-t border-slate-100 pt-5">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Danh sách khóa API đã cấp</h3>
-        <div className="mt-3 divide-y divide-slate-100">
+        <div className="enter mt-3 divide-y divide-slate-100">
           {isLoading && (
             <div className="space-y-2 py-2">
               <div className="skeleton skeleton-row w-full" />
@@ -297,7 +297,7 @@ function Bots() {
 
       <div className="border-t border-slate-100 pt-5">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Danh sách Bot</h3>
-        <div className="mt-3 divide-y divide-slate-100">
+        <div className="enter mt-3 divide-y divide-slate-100">
           {isLoading && (
             <div className="space-y-2 py-2">
               <div className="skeleton skeleton-row w-full" />
@@ -408,7 +408,7 @@ function Webhooks() {
 
       <div className="border-t border-slate-100 pt-5">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Danh sách Webhooks</h3>
-        <div className="mt-3 space-y-3">
+        <div className="enter mt-3 space-y-3">
           {isLoading && (
             <div className="space-y-2 py-2">
               <div className="skeleton skeleton-row w-full" />

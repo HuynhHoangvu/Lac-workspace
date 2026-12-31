@@ -19,6 +19,7 @@ import {
   IconForms,
   IconArchive,
   IconSearch,
+  IconUsers,
 } from "../../components/Icons";
 import { toast } from "sonner";
 
@@ -31,6 +32,7 @@ type ProductItem = {
 };
 
 const allProducts: ProductItem[] = [
+  { key: "crm", name: "Khách hàng", desc: "Khách, cơ hội bán, bảng kéo thả, việc tiếp theo và số liệu bán hàng", icon: IconUsers, categoryLabel: "Bán hàng" },
   { key: "chat", name: "Tin nhắn", desc: "Nhắn tin nhóm, luồng thảo luận, gửi tệp và phản ứng biểu cảm", icon: IconMessage, categoryLabel: "Giao tiếp" },
   { key: "meetings", name: "Cuộc họp Video", desc: "Họp trực tuyến, chia sẻ màn hình, phòng chờ, người chủ trì quản lý phòng", icon: IconMeetings, categoryLabel: "Hội họp" },
   { key: "rooms", name: "Đặt phòng họp", desc: "Quản lý phòng họp thông minh, trang thiết bị và lịch phòng trụ sở", icon: IconRooms, categoryLabel: "Hội họp" },
@@ -76,7 +78,7 @@ export function ProductsPage() {
   }, [data]);
 
   return (
-    <div className="space-y-6">
+    <div className="enter space-y-6">
       <PageHeader
         title="Cài đặt sản phẩm"
         description="Quản trị viên có thể bật hoặc tắt linh hoạt từng ứng dụng. Khi bật/tắt, danh mục ứng dụng, thanh bên, cổng ứng dụng Bàn làm việc và quyền truy cập sẽ tự động điều chỉnh tức thì cho toàn bộ nhân sự."
@@ -121,7 +123,7 @@ export function ProductsPage() {
       {isLoading && <SkeletonRows />}
 
       {data && (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="enter grid grid-cols-1 gap-3 lg:grid-cols-2">
           {filtered.map((p) => {
             const Icon = p.icon;
             const on = data.products[p.key] !== false;

@@ -12,24 +12,18 @@ import (
 	"github.com/lark-platform/api/shared/reqctx"
 )
 
-// WorkspaceMembers reports a user's role in a tenant (implemented by
-// workspace.Service) — used to keep meetings scoped to workspace members.
-type WorkspaceMembers interface {
-	MemberRole(ctx context.Context, tenantID, userID string) (string, error)
-}
-
 // errNoVideo: the server has no LiveKit keys, so rooms cannot open. Shown as is in the meeting screen.
 var errNoVideo = apperr.New(http.StatusServiceUnavailable, "VIDEO_NOT_CONFIGURED", "Họp video chưa được bật trên máy chủ này (thiếu khóa LiveKit)")
 
 type Service struct {
 	store      *store
-	wsm        WorkspaceMembers
 	liveKitURL string // public ws(s):// URL handed to clients
 	apiURL     string // http(s):// URL of LiveKit's RoomService, for host controls
 	apiKey     string
 	apiSecret  string
 	tokenTTL   time.Duration
 	onJoin     func(ctx context.Context, meetingID string)
+	live       func(ctx context.Context, tenantID string, userIDs []string, topic string)
 }
 
 // OnJoin registers a hook run each time someone is let into a room (calendar
@@ -79,12 +73,19 @@ func (s *Service) IssueToken(ctx context.Context, meetingID string) (TokenDTO, e
 		return TokenDTO{}, errNoVideo
 	}
 	identity := reqctx.UserID(ctx)
+	r, in, err := s.enter(ctx, &m, identity)
+	if err != nil {
+		return TokenDTO{}, err
+	}
+	if !in {
+		return TokenDTO{Waiting: true}, nil
+	}
 	name, err := s.store.label(ctx, m.TenantID, identity)
 	if err != nil || name == "" {
 		name = identity
 	}
 	tok, err := mintLiveKitJWT(s.apiKey, s.apiSecret, identity, name, s.ttl(), map[string]any{
-		"room": m.RoomName, "roomJoin": true, "canPublish": true, "canSubscribe": true, "canPublishData": true,
+		"room": m.RoomName, "roomJoin": true, "canPublish": r.Speak, "canPublishSources": r.sources(), "canSubscribe": true, "canPublishData": true,
 	})
 	if err != nil {
 		return TokenDTO{}, apperr.Internal.WithCause(err)
@@ -95,9 +96,11 @@ func (s *Service) IssueToken(ctx context.Context, meetingID string) (TokenDTO, e
 	return TokenDTO{Token: tok, URL: s.liveKitURL, RoomName: m.RoomName, Identity: identity}, nil
 }
 
+// ttl is short because a token carries the rights of the moment: someone removed or silenced must not
+// come back with an old one. It only has to last until the room is entered; LiveKit renews it inside.
 func (s *Service) ttl() time.Duration {
 	if s.tokenTTL <= 0 {
-		return 6 * time.Hour
+		return 10 * time.Minute
 	}
 	return s.tokenTTL
 }

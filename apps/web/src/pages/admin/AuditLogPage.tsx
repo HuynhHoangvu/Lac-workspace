@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useState } from "react";
 import { IconDownload } from "../../components/Icons";
-import { EmptyState, ListSkeleton, useToast } from "../../components/motion";
+import { EmptyState, ListSkeleton } from "../../components/motion";
 import { useActiveWorkspace } from "../../lib/activeWorkspace";
 import { fetchAuditPage, type AuditEntry, type AuditQuery } from "../../lib/admin";
 import { useMembers } from "../../lib/workspaceAdmin";
 import { Button, PageHeader, TableShell, errMsg, fmtDateTime, inputCls, tdCls, thCls } from "../../components/admin/ui";
 import { auditGroups, auditLabel } from "./auditLabels";
+import { toast } from "sonner";
 
 // "to" is exclusive on the API; make the picked end date inclusive.
 const apiQuery = (f: AuditQuery): AuditQuery => {
@@ -31,7 +32,6 @@ function formatTargetCsv(entry: AuditEntry): string {
 }
 
 export function AuditLogPage() {
-  const toast = useToast();
   const wsId = useActiveWorkspace((s) => s.id) ?? "";
   const { data: members } = useMembers(wsId);
   const [filter, setFilter] = useState<AuditQuery>({});
@@ -103,7 +103,7 @@ export function AuditLogPage() {
   const set = (k: keyof AuditQuery, v: string) => setFilter((f) => ({ ...f, [k]: v || undefined }));
 
   return (
-    <div className="safe-bottom">
+    <div className="enter safe-bottom">
       <PageHeader
         title="Nhật ký kiểm toán"
         description="Mọi thao tác nhạy cảm trong không gian làm việc: ai, làm gì, khi nào, từ đâu"
@@ -151,7 +151,7 @@ export function AuditLogPage() {
               <th className={thCls}>IP</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="enter">
             {rows.map((e) => {
               const hasMeta = e.metadata && Object.keys(e.metadata).length > 0;
               return (

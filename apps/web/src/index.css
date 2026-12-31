@@ -289,9 +289,25 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
-.page-in { animation: page-in .2s cubic-bezier(.16, 1, .3, 1) backwards; }
-
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.page-in > :not(.enter) { animation: fade-in .12s ease-out backwards; }
+
+/* Progress bars fill from the left when they appear, and glide when the figure changes. */
+@keyframes meter-in { from { transform: scaleX(0); } to { transform: none; } }
+.meter-fill { transform-origin: left; animation: meter-in .55s cubic-bezier(.16, 1, .3, 1) backwards; transition: width .5s cubic-bezier(.16, 1, .3, 1); }
+
+/* Put on a container: its children arrive in reading order, all in place after 350ms.
+   Every child is animated and only the delay differs, so a row that moves up does not replay. */
+.enter > :not(.fixed) { animation: page-in .2s cubic-bezier(.16, 1, .3, 1) .15s backwards; }
+/* The black header of a page is in place at once, only its text fades in: no white flash between two pages. */
+.enter > .bg-black { animation: none; }
+.enter > .bg-black > * { animation: fade-in .2s ease-out backwards; }
+.enter > :nth-child(1) { animation-delay: 0s; }
+.enter > :nth-child(2) { animation-delay: .025s; }
+.enter > :nth-child(3) { animation-delay: .05s; }
+.enter > :nth-child(4) { animation-delay: .075s; }
+.enter > :nth-child(5) { animation-delay: .1s; }
+.enter > :nth-child(6) { animation-delay: .125s; }
 .page-skeleton { animation: fade-in .2s .15s backwards; }
 
 .lac-curtain {
@@ -311,10 +327,6 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
 }
 .lac-curtain.is-lifting { transform: translateY(-100%); pointer-events: none; }
 @keyframes curtain-drop { from { transform: translateY(-100%); } to { transform: none; } }
-
-.route-fade {
-  animation: reveal-up .24s cubic-bezier(.16, 1, .3, 1) both;
-}
 
 @keyframes skeleton-sweep {
   0% { background-position: -200% 0; }
@@ -344,7 +356,7 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
 }
 
 .press {
-  transition: transform .15s ease;
+  transition: transform .12s ease, color .12s, background-color .12s, border-color .12s, opacity .12s;
 }
 .press:active {
   transform: scale(.97);
@@ -353,9 +365,11 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
 @media (prefers-reduced-motion: reduce) {
   .reveal,
   .reveal-item,
-  .page-in,
-  .page-skeleton,
-  .route-fade {
+  .page-in > *,
+  .enter > *,
+  .enter > .bg-black > *,
+  .meter-fill,
+  .page-skeleton {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
@@ -365,6 +379,7 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
     background-image: none !important;
   }
   .lift,
+  .meter-fill,
   .press {
     transition: none !important;
   }
@@ -411,7 +426,11 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
   /* Ensures inputs stay >= 16px on mobile even inside compact utility wrappers */
   .input-mobile-safe {
     min-height: 44px;
-    font-size: 16px;
+  }
+  @media (max-width: 767px) {
+    .input-mobile-safe {
+      font-size: 16px;
+    }
   }
 
   .no-scrollbar {
@@ -431,12 +450,11 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
 
   .input-mobile-safe {
     min-height: 0;
-    font-size: inherit;
   }
 }
 
-/* A finger needs the same room on a tablet, where the md: classes assume a mouse. */
-@media (min-width: 768px) and (pointer: coarse) {
+/* Phones and tablets: 40px for anything a finger presses. */
+@media (max-width: 767px), (pointer: coarse) {
   .touch-target,
   .touch-target-row,
   .min-h-\[44px\] {
@@ -562,6 +580,95 @@ select:not([multiple]) {
   }
 }
 
+/* Phones: the black page header is one slim strip (title and action on a line, figures in a row),
+   so the content starts at once. Filters and tabs are 36px. */
+@media (max-width: 639px) {
+  .hero {
+    padding: 0.625rem 1rem 0.75rem;
+    border-radius: 0 0 1.125rem 1.125rem;
+  }
+
+  .hero-more {
+    display: none;
+  }
+
+  .hero-top {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .hero-top h1 {
+    margin: 0;
+    font-size: 1.0625rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+  }
+
+  .hero-act {
+    display: flex;
+    flex-wrap: nowrap;
+    width: auto;
+    min-width: 0;
+    flex-shrink: 0;
+    gap: 0.375rem;
+  }
+
+  .hero-act button {
+    width: auto;
+    flex: none;
+    margin: 0;
+    padding: 0 0.75rem;
+    white-space: nowrap;
+  }
+
+  .hero-stats {
+    display: flex;
+    gap: 0.75rem;
+    margin-top: 0.625rem;
+  }
+
+  .hero-stats > * {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 0 0 0.625rem;
+    border: 0;
+    border-left: 2px solid rgb(255 255 255 / 0.25);
+    border-radius: 0;
+    background: none;
+  }
+
+  .hero-stats > * > :first-child {
+    display: block;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+  }
+
+  .hero-stats > * > :nth-child(2) {
+    margin: 0;
+  }
+
+  .hero-stats > * > :nth-child(2),
+  .hero-stats > * > :nth-child(2) > :only-child {
+    font-size: 1.0625rem;
+    line-height: 1.375rem;
+    font-weight: 600;
+  }
+
+  .hero-stats > * > :nth-child(n + 3) {
+    display: none;
+  }
+
+  .no-scrollbar > button.touch-target-row,
+  [role="tab"] {
+    min-height: 36px !important;
+  }
+}
+
 /* Where a co-author's cursor is: a thin line with the name above it. */
 .collaboration-cursor__caret {
   position: relative;
@@ -582,3 +689,7 @@ select:not([multiple]) {
   white-space: nowrap;
   user-select: none;
 }
+
+/* The sales board: a sideways bar people can see and grab with a mouse. */
+.crm-board::-webkit-scrollbar { height: 12px; }
+.crm-board::-webkit-scrollbar-thumb { background: #7b838e; border: 2px solid #f8fafc; border-radius: 9px; }

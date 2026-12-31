@@ -46,7 +46,7 @@ export function ApprovalReport() {
       ) : rows.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-400">Chưa có đơn nào trong khoảng này.</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="enter space-y-2">
           {rows.map((r) => (
             <li key={r.definition_id} className="rounded-2xl border border-slate-200 bg-white p-4">
               <div className="flex items-center justify-between gap-2">

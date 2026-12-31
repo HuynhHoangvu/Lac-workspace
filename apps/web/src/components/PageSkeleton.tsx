@@ -6,7 +6,7 @@ const times = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 function kindOf(path: string): "list" | "board" | "calendar" | "cards" {
   if (/^\/(messenger|docs|email|minutes|copilot)/.test(path)) return "list";
-  if (/^\/(meegle|base)/.test(path)) return "board";
+  if (/^\/(meegle|base|crm$)/.test(path)) return "board";
   if (/^\/(calendar|rooms)/.test(path)) return "calendar";
   return "cards";
 }

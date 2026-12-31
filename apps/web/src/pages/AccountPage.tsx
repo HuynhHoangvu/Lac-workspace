@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { IconDownload, IconShield } from "../components/Icons";
-import { EmptyState, ListSkeleton, Modal, useToast } from "../components/motion";
+import { EmptyState, ListSkeleton, Modal } from "../components/motion";
 import { ApiError } from "../lib/api";
 import {
   useAuth,
@@ -17,6 +17,7 @@ import {
   useTwoFAStatus,
   type TwoFASetup,
 } from "../lib/twofa";
+import { toast } from "sonner";
 
 function Card({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
@@ -36,7 +37,6 @@ function formatDate(value: string) {
 }
 
 function TwoFactorCard() {
-  const toast = useToast();
   const { data: status, isLoading: statusLoading, isError: statusError, refetch } = useTwoFAStatus();
   const setup = useSetupTwoFA();
   const enable = useEnableTwoFA();
@@ -464,7 +464,7 @@ export function AccountPage() {
 
   return (
     <div className="h-full overflow-y-auto bg-slate-50/60 safe-bottom safe-bottom-nav">
-      <div className="mx-auto max-w-4xl space-y-5 p-4 md:p-8">
+      <div className="enter mx-auto max-w-4xl space-y-5 p-4 md:p-8">
         <header>
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-slate-400">Tài khoản cá nhân</p>
           <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">Hồ sơ & thiết bị</h1>
@@ -513,7 +513,7 @@ export function AccountPage() {
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <Card title="Phiên ứng dụng di động" description="Các phiên được tạo khi đăng nhập bằng ứng dụng Lạc trên điện thoại hoặc máy tính bảng.">
-            <div className="space-y-2">
+            <div className="enter space-y-2">
               {sessionsLoading && <ListSkeleton rows={2} showAvatar={false} lines={2} />}
               {!sessionsLoading && activeSessions.length === 0 && (
                 <EmptyState compact title="Chưa có phiên di động đang hoạt động" />
@@ -532,7 +532,7 @@ export function AccountPage() {
           </Card>
 
           <Card title="Thiết bị nhận thông báo" description="Thiết bị đã đăng ký nhận thông báo đẩy trong không gian làm việc hiện tại.">
-            <div className="space-y-2">
+            <div className="enter space-y-2">
               {devicesLoading && <ListSkeleton rows={2} showAvatar={false} lines={2} />}
               {!devicesLoading && activeDevices.length === 0 && (
                 <EmptyState compact title="Chưa có thiết bị nhận thông báo" />

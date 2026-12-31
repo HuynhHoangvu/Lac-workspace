@@ -9,7 +9,8 @@ import {
   useCopilotStatus,
 } from "../lib/copilot";
 import { IconCopilot, IconDocs, IconSparkles, IconArrowRight } from "../components/Icons";
-import { EmptyState, ListSkeleton, useToast } from "../components/motion";
+import { EmptyState, ListSkeleton } from "../components/motion";
+import { toast } from "sonner";
 
 const SUGGESTIONS = [
   "Tóm tắt tài liệu hướng dẫn làm việc mới nhất",
@@ -47,7 +48,6 @@ function SafeReplyText({ text }: { text: string }) {
 }
 
 export function CopilotPage() {
-  const toast = useToast();
   const {
     data: status,
     isLoading: statusLoading,

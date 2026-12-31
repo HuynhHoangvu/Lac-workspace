@@ -42,6 +42,7 @@ var KnownScopes = []string{
 	"docs.read", "docs.write",
 	"base.read", "base.write",
 	"calendar.read", "calendar.write",
+	"crm.read", "crm.write",
 	"webhooks.manage",
 }
 

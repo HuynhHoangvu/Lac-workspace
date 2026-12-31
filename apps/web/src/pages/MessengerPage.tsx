@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../lib/auth";
 import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useMembers, useDepartments, useDepartmentMembers, useInviteMember } from "../lib/workspaceAdmin";
-import { isAdminRole, useMyRole } from "../lib/admin";
+import { isAdminRole, useFeatures, useMyRole } from "../lib/admin";
+import { countOf, usePending } from "../lib/pending";
 import {
   useConversations,
   useCreateConversation,
@@ -12,6 +13,7 @@ import {
 } from "../lib/chat";
 import { IconSearch, IconMessage, IconPlus } from "../components/Icons";
 import { ConversationView } from "../components/chat/ConversationView";
+import { BOT_ID, BotFace, LacBot } from "../components/chat/LacBot";
 import { PeoplePicker } from "../components/chat/PeoplePicker";
 import { Modal } from "../components/motion";
 import { useSearchParams } from "react-router-dom";
@@ -22,6 +24,11 @@ export function MessengerPage() {
   const { me } = useAuth();
   const role = useMyRole();
   const isAdmin = isAdminRole(role);
+  const { data: features } = useFeatures();
+  const { home, rows: pending } = usePending();
+  // The server decides; this only picks what the dialog offers.
+  const canChannel = isAdmin || !!home?.role.head || !!features?.members_can_create_channels;
+  const botWaiting = countOf(pending.filter((p) => p.key !== "chat"));
 
   const { data: members } = useMembers(wsId);
   const { data: departments } = useDepartments(wsId);
@@ -31,7 +38,7 @@ export function MessengerPage() {
   const inviteMember = useInviteMember(wsId);
 
   const [activeId, setActiveId] = useState<string>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState("");
   const [focusId, setFocusId] = useState<string>();
   const { data: foundMessages } = useSearchMessages(searchQuery);
@@ -51,14 +58,21 @@ export function MessengerPage() {
 
   // New channel form
   const [newChannelTitle, setNewChannelTitle] = useState("");
+  const [asChannel, setAsChannel] = useState(false);
+  const channel = asChannel && canChannel;
   const [newChannelMembers, setNewChannelMembers] = useState<string[]>([]);
   const didAutoSelectRef = useRef(false);
 
   useEffect(() => {
     const requested = searchParams.get("conversation");
-    if (requested && conversations?.some((conversation) => conversation.id === requested)) {
+    if (requested && (requested === BOT_ID || conversations?.some((conversation) => conversation.id === requested))) {
       setActiveId(requested);
       didAutoSelectRef.current = true;
+      // Asked once: keeping it would jump back here whenever the list reloads.
+      setSearchParams((p) => {
+        p.delete("conversation");
+        return p;
+      }, { replace: true });
       return;
     }
     if (!didAutoSelectRef.current && conversations && conversations.length > 0) {
@@ -68,7 +82,7 @@ export function MessengerPage() {
         setActiveId(conversations[0].id);
       }
     }
-  }, [conversations, searchParams]);
+  }, [conversations, searchParams, setSearchParams]);
 
   const nameOf = useMemo(() => {
     const map = new Map((members ?? []).map((m) => [m.user_id, m.display_name]));
@@ -109,16 +123,17 @@ export function MessengerPage() {
   const handleCreateChannel = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newChannelTitle.trim()) return;
-    const formattedTitle = newChannelTitle.startsWith("#") ? newChannelTitle.trim() : `#${newChannelTitle.trim()}`;
+    const name = newChannelTitle.trim();
+    const formattedTitle = channel && !name.startsWith("#") ? `#${name}` : name;
     createConv.mutate(
-      { type: "CHANNEL", title: formattedTitle, member_ids: newChannelMembers },
+      { type: channel ? "CHANNEL" : "GROUP", title: formattedTitle, member_ids: newChannelMembers },
       {
         onSuccess: (c) => {
           setActiveId(c.id);
           setShowNewChannelModal(false);
           setNewChannelTitle("");
           setNewChannelMembers([]);
-          toast.success(`Đã tạo kênh ${formattedTitle}`);
+          toast.success(`Đã tạo ${channel ? "kênh" : "nhóm"} ${formattedTitle}`);
         },
       }
     );
@@ -187,48 +202,48 @@ export function MessengerPage() {
   );
 
   const channelConversations = (conversations ?? []).filter((c) => c.type === "CHANNEL");
-  const directConversations = (conversations ?? []).filter((c) => c.type === "DIRECT" || c.type === "GROUP");
-  const chatsList = searchQuery ? filteredConversations : directConversations.length > 0 ? directConversations : filteredConversations;
 
   return (
     <div className="flex h-full max-h-[100dvh] w-full flex-col overflow-hidden bg-slate-50">
       {/* ── LẠC Monochrome Header ────────────────────────────────────────── */}
       <header
-        className={`shrink-0 bg-black text-white px-4 py-3 sm:px-5 sm:py-4 border-b border-slate-800 shadow-md ${
+        className={`shrink-0 bg-black text-white px-4 py-2 sm:px-5 sm:py-4 border-b border-slate-800 shadow-md ${
           activeId ? "hidden md:block" : "block"
         }`}
       >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-sm font-semibold tracking-tight text-white flex items-center gap-1.5">
                 <IconMessage className="h-4 w-4 shrink-0" />
-                <span>Tin nhắn & Kênh Doanh nghiệp</span>
+                <span className="sm:hidden">Tin nhắn</span><span className="hidden sm:inline">Tin nhắn & Kênh Doanh nghiệp</span>
               </h1>
-              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-mono text-slate-300">
+              <span className="hero-more rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-mono text-slate-300">
                 {members?.length || 0} Nhân sự · {departments?.length || 0} Phòng ban
               </span>
             </div>
-            <p className="mt-0.5 text-[11px] text-slate-400">
+            <p className="hero-more mt-0.5 text-[11px] text-slate-400">
               Trao đổi tức thì, phân cấp kênh phòng ban và danh bạ tổ chức đồng bộ LẠC.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowNewChannelModal(true)}
-              className="touch-target-row flex items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20 transition-all motion-reduce:transition-none active:scale-95 md:min-h-0"
-            >
-              <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>Tạo kênh mới</span>
-            </button>
+            {role !== "GUEST" && (
+              <button
+                type="button"
+                onClick={() => setShowNewChannelModal(true)}
+                className="touch-target-row flex items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20 transition-all motion-reduce:transition-none active:scale-95 md:min-h-0"
+              >
+                <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>{canChannel ? <><span className="sm:hidden">Nhóm, kênh</span><span className="hidden sm:inline">Tạo nhóm hoặc kênh</span></> : "Tạo nhóm"}</span>
+              </button>
+            )}
             {isAdmin && (
               <button
                 type="button"
                 onClick={() => setShowAddMemberModal(true)}
                 className="touch-target-row flex items-center justify-center gap-1.5 rounded-xl bg-white text-black px-3.5 py-1.5 text-xs font-semibold hover:bg-slate-200 transition-all motion-reduce:transition-none active:scale-95 shadow-sm md:min-h-0"
               >
-                <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>Mời nhân viên</span>
+                <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span className="sm:hidden">Mời</span><span className="hidden sm:inline">Mời nhân viên</span>
               </button>
             )}
           </div>
@@ -244,7 +259,7 @@ export function MessengerPage() {
           }`}
         >
           {/* Search bar */}
-          <div className="p-3 border-b border-slate-100">
+          <div className="px-3 py-2 border-b border-slate-100 sm:p-3">
             <div className="relative flex items-center text-xs">
               <IconSearch className="pointer-events-none absolute left-3 text-slate-400 h-3.5 w-3.5" />
               <input
@@ -260,11 +275,11 @@ export function MessengerPage() {
             </div>
 
             {/* Navigation Tabs */}
-            <div className="mt-2.5 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 text-[11px] font-medium text-slate-600">
+            <div className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-0.5 sm:p-1 text-[11px] font-medium text-slate-600">
               <button
                 type="button"
                 onClick={() => setSidebarTab("chats")}
-                className={`min-h-[44px] md:min-h-0 truncate rounded-lg px-1 py-1 transition-all motion-reduce:transition-none ${
+                className={`min-h-[36px] md:min-h-0 truncate rounded-lg px-1 py-1 transition-all motion-reduce:transition-none ${
                   sidebarTab === "chats" ? "bg-white text-black font-semibold shadow-2xs" : "hover:text-black"
                 }`}
               >
@@ -273,7 +288,7 @@ export function MessengerPage() {
               <button
                 type="button"
                 onClick={() => setSidebarTab("channels")}
-                className={`min-h-[44px] md:min-h-0 truncate rounded-lg px-1 py-1 transition-all motion-reduce:transition-none ${
+                className={`min-h-[36px] md:min-h-0 truncate rounded-lg px-1 py-1 transition-all motion-reduce:transition-none ${
                   sidebarTab === "channels" ? "bg-white text-black font-semibold shadow-2xs" : "hover:text-black"
                 }`}
               >
@@ -282,7 +297,7 @@ export function MessengerPage() {
               <button
                 type="button"
                 onClick={() => setSidebarTab("directory")}
-                className={`min-h-[44px] md:min-h-0 truncate rounded-lg px-1 py-1 transition-all motion-reduce:transition-none ${
+                className={`min-h-[36px] md:min-h-0 truncate rounded-lg px-1 py-1 transition-all motion-reduce:transition-none ${
                   sidebarTab === "directory" ? "bg-white text-black font-semibold shadow-2xs" : "hover:text-black"
                 }`}
               >
@@ -294,16 +309,36 @@ export function MessengerPage() {
           {/* Tab 1: Hội thoại gần nhất */}
           {sidebarTab === "chats" && (
             <ul className="flex-1 divide-y divide-slate-50 overflow-y-auto safe-bottom-nav">
+              {!searchQuery && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => open(BOT_ID)}
+                    className={`touch-target-row flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors motion-reduce:transition-none ${activeId === BOT_ID ? "bg-slate-100" : "hover:bg-slate-50"}`}
+                  >
+                    <BotFace className="h-9 w-9" />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-semibold text-slate-900">Trợ lý Lạc</span>
+                        {botWaiting > 0 && (
+                          <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white">{botWaiting}</span>
+                        )}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[11px] text-slate-500">{pending.find((p) => p.key !== "chat")?.title ?? "Chấm công, việc hôm nay, tìm khách"}</span>
+                    </span>
+                  </button>
+                </li>
+              )}
               {conversationsLoading && (
                 <div className="p-4 text-center text-xs text-slate-400">Đang tải cuộc trò chuyện…</div>
               )}
-              {!conversationsLoading && chatsList.length === 0 && (
+              {!conversationsLoading && filteredConversations.length === 0 && (
                 <div className="p-8 text-center text-xs text-slate-400">
                   <p className="font-semibold text-slate-700">Chưa có tin nhắn nào</p>
                   <p className="mt-1">Chọn tab "Danh bạ" để bắt đầu nhắn tin với đồng nghiệp.</p>
                 </div>
               )}
-              {chatsList.map((c) => {
+              {filteredConversations.map((c) => {
                 const isSelected = c.id === activeId;
                 const convTitle = title(c);
                 const isChannel = c.type === "CHANNEL";
@@ -459,7 +494,9 @@ export function MessengerPage() {
             !activeId ? "hidden md:flex" : "flex"
           }`}
         >
-          {active ? (
+          {activeId === BOT_ID ? (
+            <LacBot onBack={() => open(undefined)} />
+          ) : active ? (
             <ConversationView
               key={active.id}
               conv={active}
@@ -545,8 +582,8 @@ export function MessengerPage() {
         open={showNewChannelModal}
         onClose={() => setShowNewChannelModal(false)}
         size="md"
-        title="Tạo kênh mới"
-        description="Chỉ người được thêm mới thấy kênh."
+        title={channel ? "Tạo kênh" : "Tạo nhóm"}
+        description={canChannel ? "Chỉ người được thêm mới thấy." : "Chỉ người được thêm mới thấy. Cần một kênh chung thì nhờ trưởng phòng hoặc quản trị tạo."}
         footer={
           <>
             <button
@@ -562,18 +599,29 @@ export function MessengerPage() {
               disabled={createConv.isPending}
               className="touch-target-row rounded-xl bg-black px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 md:min-h-0"
             >
-              {createConv.isPending ? "Đang tạo…" : "Tạo kênh"}
+              {createConv.isPending ? "Đang tạo…" : channel ? "Tạo kênh" : "Tạo nhóm"}
             </button>
           </>
         }
       >
         <form id="messenger-new-channel-form" onSubmit={handleCreateChannel} className="space-y-3.5 text-xs">
+          {canChannel && (
+            <div role="radiogroup" aria-label="Loại" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+              {([[false, "Nhóm", "Vài người trao đổi"], [true, "Kênh", "Chủ đề chung của phòng, công ty"]] as const).map(([v, l, d]) => (
+                <button key={l} type="button" role="radio" aria-checked={asChannel === v} onClick={() => setAsChannel(v)} className={`min-h-[44px] rounded-lg px-2 py-1.5 text-center ${asChannel === v ? "bg-white font-semibold text-black shadow-2xs" : "text-slate-600"}`}>
+                  <span className="block text-xs">{l}</span>
+                  <span className="block text-[11px] font-normal text-slate-500">{d}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div>
-            <label className="text-xs font-medium text-slate-700">Tên kênh</label>
+            <label htmlFor="new-chat-name" className="text-xs font-medium text-slate-700">{channel ? "Tên kênh" : "Tên nhóm"}</label>
             <input
+              id="new-chat-name"
               type="text"
               required
-              placeholder="ví dụ: #du-an-moi hoặc #marketing-campaign"
+              placeholder={channel ? "ví dụ: #du-an-moi" : "ví dụ: Chuẩn bị sự kiện tháng 3"}
               value={newChannelTitle}
               onChange={(e) => setNewChannelTitle(e.target.value)}
               className="input-mobile-safe mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 outline-none focus:bg-white focus:border-black"

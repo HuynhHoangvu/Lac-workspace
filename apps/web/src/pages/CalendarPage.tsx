@@ -131,6 +131,7 @@ export function CalendarPage() {
       title: o.title,
       kind: o.is_organizer || o.my_rsvp === "accepted" ? "mine" : o.my_rsvp === "declined" ? "declined" : o.my_rsvp === "tentative" ? "tentative" : "invited",
       onClick: () => setSelected(occKey(o)),
+      join: o.meeting_id && o.my_rsvp !== "declined" && Date.parse(o.end) > Date.now() ? `/meetings?room=${o.meeting_id}` : undefined,
     }));
     const busy: Block[] = (fb?.busy ?? [])
       .filter((b) => colleagues.includes(b.user_id))
@@ -191,7 +192,7 @@ export function CalendarPage() {
           </div>
           <button type="button" onClick={() => setForm({})} className="touch-target-row shrink-0 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-black md:order-last md:h-8 md:min-h-0">
             <IconPlus className="mr-1 inline-block h-3.5 w-3.5 align-[-2px]" />
-            Tạo sự kiện
+            Tạo<span className="max-sm:sr-only"> sự kiện</span>
           </button>
         </div>
         <div className="no-scrollbar flex items-center gap-2 overflow-x-auto md:ml-auto">

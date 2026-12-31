@@ -31,7 +31,7 @@ export function AnnouncementsPage() {
   const open = (id: string | null) => setParams(id ? { id } : {}, { replace: !id });
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-4 overflow-y-auto p-4 md:p-6">
+    <div className="enter mx-auto flex h-full w-full max-w-3xl flex-col gap-4 overflow-y-auto p-4 md:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
@@ -65,7 +65,7 @@ export function AnnouncementsPage() {
         </div>
       )}
 
-      <ul className="flex flex-col gap-2">
+      <ul className="enter flex flex-col gap-2">
         {isLoading && <li className="text-xs text-slate-400">Đang tải…</li>}
         {!isLoading && items?.length === 0 && (
           <li className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-400">

@@ -138,7 +138,7 @@ export function AutomationsPage() {
         </div>
 
         {/* Danh sách quy trình */}
-        <div className="flex-1 overflow-y-auto p-2 safe-bottom-nav">
+        <div className="enter flex-1 overflow-y-auto p-2 safe-bottom-nav">
           {isLoading && (
             <div className="space-y-2 p-2">
               <div className="skeleton skeleton-row w-full" />
@@ -482,7 +482,7 @@ function Editor({ id, onBack }: { id: string; onBack: () => void }) {
             <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm">
               <h2 className="text-sm font-semibold text-slate-900">Lịch sử thực thi</h2>
               <p className="mt-0.5 text-xs text-slate-500">Các phiên kích hoạt quy trình gần nhất.</p>
-              <div className="mt-4 space-y-2.5">
+              <div className="enter mt-4 space-y-2.5">
                 {runsLoading && (
                   <div className="space-y-2">
                     <div className="skeleton skeleton-row w-full" />

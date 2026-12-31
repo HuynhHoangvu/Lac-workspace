@@ -33,7 +33,7 @@ export function CompanyPage() {
 
   return (
     <form
-      className="space-y-4"
+      className="enter space-y-4"
       onSubmit={async (e) => {
         e.preventDefault();
         try {

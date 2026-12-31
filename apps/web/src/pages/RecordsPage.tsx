@@ -13,7 +13,6 @@ import {
   ListSkeleton,
   Modal,
   Tabs,
-  useToast,
   type TabItem,
 } from "../components/motion";
 import { Attachment } from "../components/Attachment";
@@ -32,6 +31,7 @@ import {
   type RetentionPeriod,
   type SecurityLevel,
 } from "../lib/records";
+import { toast } from "sonner";
 
 const CATEGORY_LABELS: Record<RecordCategory, string> = {
   phap_ly: "Pháp lý & Doanh nghiệp",
@@ -108,7 +108,6 @@ function getErrorMessage(err: unknown): string {
 }
 
 export function RecordsPage() {
-  const toast = useToast();
   const myRole = useMyRole();
   const canDelete = isAdminRole(myRole);
 
@@ -177,13 +176,10 @@ export function RecordsPage() {
   const handleSign = (record: OfficeRecord) => {
     signRecord.mutate(record.id, {
       onSuccess: (updated) => {
-        toast.success(
-          "Đã xác nhận hồ sơ",
-          `Mã hồ sơ ${updated.record_code}`,
-        );
+        toast.success("Đã xác nhận hồ sơ", { description: `Mã hồ sơ ${updated.record_code}` });
       },
       onError: (err) => {
-        toast.error("Không thể xác nhận hồ sơ", getErrorMessage(err));
+        toast.error("Không thể xác nhận hồ sơ", { description: getErrorMessage(err) });
       },
     });
   };
@@ -193,45 +189,42 @@ export function RecordsPage() {
     const target = deleteTarget;
     deleteRecord.mutate(target.id, {
       onSuccess: () => {
-        toast.success(
-          "Đã xóa hồ sơ khỏi lưu trữ",
-          `Mã hồ sơ ${target.record_code}`,
-        );
+        toast.success("Đã xóa hồ sơ khỏi lưu trữ", { description: `Mã hồ sơ ${target.record_code}` });
         if (selectedRecordId === target.id) {
           setSelectedRecordId(null);
         }
         setDeleteTarget(null);
       },
       onError: (err) => {
-        toast.error("Không thể xóa hồ sơ", getErrorMessage(err));
+        toast.error("Không thể xóa hồ sơ", { description: getErrorMessage(err) });
       },
     });
   };
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 overflow-y-auto safe-bottom-nav">
+    <div className="enter flex h-full flex-col bg-slate-50 overflow-y-auto safe-bottom-nav">
       {/* Signature Curved Black Header */}
-      <div className="rounded-b-[2rem] bg-black px-4 pt-6 pb-7 text-white shadow-md sm:rounded-b-[2.5rem] sm:px-6 sm:pt-7 sm:pb-8">
+      <div className="hero rounded-b-[2rem] bg-black px-4 pt-6 pb-7 text-white shadow-md sm:rounded-b-[2.5rem] sm:px-6 sm:pt-7 sm:pb-8">
         <div className="mx-auto max-w-6xl">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="hero-top flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="hero-more flex items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium tracking-wide uppercase text-white/80">
                   <IconArchive className="h-3.5 w-3.5 shrink-0" />
                   Văn phòng & Lưu trữ Số hóa
                 </span>
               </div>
               <h1 className="mt-2 text-2xl sm:text-3xl font-light tracking-tight text-white">
-                Lưu Trữ & Hồ Sơ Văn Phòng (Enterprise Archives)
+                <span className="sm:hidden">Hồ sơ</span><span className="hidden sm:inline">Lưu Trữ & Hồ Sơ Văn Phòng (Enterprise Archives)</span>
               </h1>
-              <p className="mt-1 text-xs sm:text-sm text-white/60">
+              <p className="hero-more mt-1 text-xs sm:text-sm text-white/60">
                 Tủ hồ sơ số hóa doanh nghiệp: Quản lý hồ sơ pháp lý, hợp đồng,
                 chứng từ thuế, hồ sơ nhân sự với tiêu chuẩn bảo mật RBAC và thời
                 hạn lưu trữ.
               </p>
             </div>
 
-            <div className="w-full sm:w-auto sm:shrink-0">
+            <div className="hero-act w-full sm:w-auto sm:shrink-0">
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
@@ -244,14 +237,14 @@ export function RecordsPage() {
           </div>
 
           {/* Metric Highlights (Monochrome / Slate Style) */}
-          <div className="mt-7 grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="hero-stats mt-7 grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xs">
               <span className="text-[11px] font-medium text-white/50 uppercase tracking-wider">
-                Tổng hồ sơ số hóa
+                <span className="sm:hidden">Tổng</span><span className="hidden sm:inline">Tổng hồ sơ số hóa</span>
               </span>
               <p className="mt-1 text-2xl font-light text-white">
                 {totalCount}{" "}
-                <span className="text-xs text-white/40">hồ sơ</span>
+                <span className="hero-more text-xs text-white/40">hồ sơ</span>
               </p>
               <span className="text-[10px] text-white/40">
                 Theo bộ lọc hiện tại
@@ -260,11 +253,11 @@ export function RecordsPage() {
 
             <div className="rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xs">
               <span className="text-[11px] font-medium text-white/50 uppercase tracking-wider">
-                Hồ sơ có bản cứng
+                <span className="sm:hidden">Bản cứng</span><span className="hidden sm:inline">Hồ sơ có bản cứng</span>
               </span>
               <p className="mt-1 text-2xl font-light text-white">
                 {physicalBoxCount}{" "}
-                <span className="text-xs text-white/40">tủ/hộp</span>
+                <span className="hero-more text-xs text-white/40">tủ/hộp</span>
               </p>
               <span className="text-[10px] text-white/40">
                 Đối chiếu lưu kho vật lý
@@ -273,11 +266,11 @@ export function RecordsPage() {
 
             <div className="rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xs">
               <span className="text-[11px] font-medium text-white/50 uppercase tracking-wider">
-                Hồ sơ Tuyệt mật
+                <span className="sm:hidden">Tuyệt mật</span><span className="hidden sm:inline">Hồ sơ Tuyệt mật</span>
               </span>
               <p className="mt-1 text-2xl font-light text-white">
                 {confidentialCount}{" "}
-                <span className="text-xs text-white/40">bản ghi</span>
+                <span className="hero-more text-xs text-white/40">bản ghi</span>
               </p>
               <span className="text-[10px] text-white/40">
                 Chỉ Admin & Ban Lãnh đạo
@@ -290,7 +283,7 @@ export function RecordsPage() {
               </span>
               <p className="mt-1 text-2xl font-light text-white">
                 {signedRate}%{" "}
-                <span className="text-xs text-white/40">
+                <span className="hero-more text-xs text-white/40">
                   ({signedCount}/{totalCount})
                 </span>
               </p>
@@ -303,7 +296,7 @@ export function RecordsPage() {
       </div>
 
       {/* Main Content Area */}
-      <div className="mx-auto max-w-6xl w-full px-4 py-5 space-y-5 sm:px-6 sm:py-6 sm:space-y-6">
+      <div className="mx-auto max-w-6xl w-full px-4 py-3 space-y-3 sm:px-6 sm:py-6 sm:space-y-6">
         {/* Navigation Categories */}
         <div className="overflow-x-auto no-scrollbar pb-1">
           <Tabs
@@ -406,7 +399,7 @@ export function RecordsPage() {
             />
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="enter space-y-3">
             {list.map((r) => {
               const sec =
                 SECURITY_CONFIG[r.security_level] ?? SECURITY_CONFIG.internal;
@@ -853,7 +846,6 @@ function CreateRecordModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const toast = useToast();
   const createRecord = useCreateRecord();
 
   const [title, setTitle] = useState("");
@@ -908,7 +900,7 @@ function CreateRecordModal({
       try {
         fileId = (await uploadFile(file)).id;
       } catch (err) {
-        toast.error("Không thể tải tệp lên", getErrorMessage(err));
+        toast.error("Không thể tải tệp lên", { description: getErrorMessage(err) });
         return;
       } finally {
         setUploading(false);
@@ -929,15 +921,12 @@ function CreateRecordModal({
       },
       {
         onSuccess: (created) => {
-          toast.success(
-            "Đã lưu trữ hồ sơ thành công",
-            `Mã hồ sơ được cấp: ${created.record_code}`,
-          );
+          toast.success("Đã lưu trữ hồ sơ thành công", { description: `Mã hồ sơ được cấp: ${created.record_code}` });
           resetForm();
           onClose();
         },
         onError: (err) => {
-          toast.error("Không thể lưu trữ hồ sơ", getErrorMessage(err));
+          toast.error("Không thể lưu trữ hồ sơ", { description: getErrorMessage(err) });
         },
       },
     );

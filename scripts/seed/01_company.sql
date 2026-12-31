@@ -112,16 +112,17 @@ BEGIN
     SELECT c_hr, u.id, tid, 'member' FROM users u WHERE u.id IN (u8, u9, '01M519CDATBR06DZ4AHCCJ0X8T', '01M3NS6EJGY4FFV4WB86J32NJ6')
     ON CONFLICT DO NOTHING;
 
-    -- 7. Seed sample messages in channels
+    -- 7. Seed sample messages in channels. Messages are listed by id, so these ids sort before any real one.
+    DELETE FROM messages WHERE tenant_id = tid AND id LIKE 'msg\_%';
     INSERT INTO messages (id, conversation_id, tenant_id, sender_id, type, content, created_at)
     VALUES
-        ('msg_gen_01', c_all, tid, u1, 'TEXT', 'Chào mừng toàn thể anh chị em nhân sự đến với không gian làm việc số LẠC! Chúc mọi người một ngày làm việc tràn đầy năng lượng.', NOW() - INTERVAL '1 day'),
-        ('msg_gen_02', c_all, tid, u8, 'TEXT', 'Nhắc nhở toàn thể nhân viên: Hệ thống chấm công nhận diện GPS và mạng văn phòng đã hoạt động ổn định. Mọi người nhớ check-in vào ca đầy đủ nhé.', NOW() - INTERVAL '3 hours'),
-        ('msg_gen_03', c_all, tid, u2, 'TEXT', 'Hệ sinh thái phân hệ Quản lý dự án Meegle và OKR Quý 4 đã sẵn sàng phục vụ các khối phòng ban.', NOW() - INTERVAL '10 minutes'),
+        ('00msg_gen_01', c_all, tid, u1, 'TEXT', 'Chào mừng toàn thể anh chị em nhân sự đến với không gian làm việc số LẠC! Chúc mọi người một ngày làm việc tràn đầy năng lượng.', NOW() - INTERVAL '1 day'),
+        ('00msg_gen_02', c_all, tid, u8, 'TEXT', 'Nhắc nhở toàn thể nhân viên: Hệ thống chấm công nhận diện GPS và mạng văn phòng đã hoạt động ổn định. Mọi người nhớ check-in vào ca đầy đủ nhé.', NOW() - INTERVAL '3 hours'),
+        ('00msg_gen_03', c_all, tid, u2, 'TEXT', 'Hệ sinh thái phân hệ Quản lý dự án Meegle và OKR Quý 4 đã sẵn sàng phục vụ các khối phòng ban.', NOW() - INTERVAL '10 minutes'),
 
-        ('msg_tech_01', c_tech, tid, u2, 'TEXT', 'Team Tech đã hoàn tất cập nhật phiên bản 2.0 và kiểm thử phân quyền RBAC thành công.', NOW() - INTERVAL '1 hour'),
-        ('msg_tech_02', c_tech, tid, u3, 'TEXT', 'Các API Gateway, Redis Pub/Sub và LiveKit Server đang chạy 100% tài nguyên mượt mà.', NOW() - INTERVAL '25 minutes'),
+        ('00msg_tech_01', c_tech, tid, u2, 'TEXT', 'Team Tech đã hoàn tất cập nhật phiên bản 2.0 và kiểm thử phân quyền RBAC thành công.', NOW() - INTERVAL '1 hour'),
+        ('00msg_tech_02', c_tech, tid, u3, 'TEXT', 'Các API Gateway, Redis Pub/Sub và LiveKit Server đang chạy 100% tài nguyên mượt mà.', NOW() - INTERVAL '25 minutes'),
 
-        ('msg_mkt_01', c_mkt, tid, u5, 'TEXT', 'Webinar chiến lược tiếp cận khách hàng doanh nghiệp cuối tuần này đã có hơn 80 lượt đăng ký tham gia.', NOW() - INTERVAL '1 hour')
+        ('00msg_mkt_01', c_mkt, tid, u5, 'TEXT', 'Webinar chiến lược tiếp cận khách hàng doanh nghiệp cuối tuần này đã có hơn 80 lượt đăng ký tham gia.', NOW() - INTERVAL '1 hour')
     ON CONFLICT (id) DO NOTHING;
 END $$;

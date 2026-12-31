@@ -46,6 +46,7 @@ export function useChatSocket() {
           void qc.invalidateQueries({ queryKey: ["messages"] });
           void qc.invalidateQueries({ queryKey: ["conversations", ws] });
           void qc.invalidateQueries({ queryKey: ["notifications"] });
+          void qc.invalidateQueries({ queryKey: ["crm", ws] });
         }
         dropped = false;
       };
@@ -73,6 +74,11 @@ export function useChatSocket() {
         void qc.invalidateQueries({ queryKey: ["home", ws] });
         if (topic === "approval" || topic === "attendance" || topic === "calendar") {
           void qc.invalidateQueries({ queryKey: [topic, ws] });
+        } else if (topic === "crm") {
+          // A change of our own reloads when it settles; reloading in the middle would flicker.
+          if (!qc.isMutating({ mutationKey: ["crm"] })) void qc.invalidateQueries({ queryKey: ["crm", ws] });
+        } else if (topic === "meeting") {
+          void qc.invalidateQueries({ queryKey: ["meeting-room"] });
         } else if (topic === "meegle") {
           void invalidateMeegle(qc);
         } else if (topic === "automation") {

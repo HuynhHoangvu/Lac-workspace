@@ -75,7 +75,8 @@ export function useUpdateDoc(id: string) {
     mutationFn: (input: { title?: string; visibility?: "workspace" | "private" }) =>
       api<Doc>(`/documents/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
     onSuccess: (d) => {
-      qc.setQueryData(docKey(id), d);
+      // The answer does not say what I may do here; dropping that would lock the editor under the typist.
+      qc.setQueryData<Doc>(docKey(id), (old) => ({ ...old, ...d }));
       qc.invalidateQueries({ queryKey: ["doc-tree"] });
     },
   });

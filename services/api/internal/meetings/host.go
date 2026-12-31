@@ -9,16 +9,19 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/lark-platform/api/shared/apperr"
-	"github.com/lark-platform/api/shared/ownership"
 	"github.com/lark-platform/api/shared/reqctx"
 )
 
 // Host controls and "who is inside" go through LiveKit's RoomService: Twirp JSON over HTTP,
 // signed with a short admin token for the one room (no LiveKit SDK needed).
+
+// errGone: the room or the person is not there (any more).
+var errGone = errors.New("livekit: not found")
 
 var apiClient = &http.Client{Timeout: 5 * time.Second}
 
@@ -56,6 +59,9 @@ func (s *Service) roomAPI(ctx context.Context, method, room string, in, out any)
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return errGone
+	}
 	if resp.StatusCode/100 != 2 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("livekit %s: %d %s", method, resp.StatusCode, b)
@@ -80,48 +86,102 @@ type lkParticipant struct {
 type ParticipantDTO struct {
 	Identity string `json:"identity"`
 	Name     string `json:"name"`
+	Role     string `json:"role"` // host | cohost | ""
+	CanSpeak bool   `json:"can_speak"`
+	Hand     bool   `json:"hand"`
+}
+
+type PersonDTO struct {
+	Identity string `json:"identity"`
+	Name     string `json:"name"`
 }
 
 type RoomDTO struct {
 	MeetingDTO
 	IsHost       bool             `json:"is_host"`
+	IsOwner      bool             `json:"is_owner"` // may name co-hosts
+	CanSpeak     bool             `json:"can_speak"`
+	CanShare     bool             `json:"can_share"`
+	Hand         bool             `json:"hand"`
 	Participants []ParticipantDTO `json:"participants"`
+	Waiting      []PersonDTO      `json:"waiting"` // hosts only, like removed
+	Removed      []PersonDTO      `json:"removed"`
 }
 
-// Room is the waiting screen's view: the meeting, whether the caller hosts it, who is inside.
+// inside asks the video server who is in the room. No room yet means nobody.
+func (s *Service) inside(ctx context.Context, m Meeting) ([]lkParticipant, error) {
+	var res struct {
+		Participants []lkParticipant `json:"participants"`
+	}
+	err := s.roomAPI(ctx, "ListParticipants", m.RoomName, map[string]any{"room": m.RoomName}, &res)
+	if errors.Is(err, errGone) {
+		return nil, nil
+	}
+	return res.Participants, err
+}
+
+// Room is what the waiting screen and the room show: the rules, who is inside, and what the caller may do.
 func (s *Service) Room(ctx context.Context, meetingID string) (RoomDTO, error) {
 	m, err := s.assertAccess(ctx, meetingID)
 	if err != nil {
 		return RoomDTO{}, err
 	}
-	out := RoomDTO{MeetingDTO: toMeetingDTO(m), IsHost: s.isHost(ctx, m), Participants: []ParticipantDTO{}}
-	var res struct {
-		Participants []lkParticipant `json:"participants"`
-	}
-	if err := s.roomAPI(ctx, "ListParticipants", m.RoomName, map[string]any{"room": m.RoomName}, &res); err != nil {
-		// The room does not exist until someone joins; an empty list is the right answer then.
+	inside, err := s.inside(ctx, m)
+	if err != nil {
 		slog.DebugContext(ctx, "meetings: list participants", "meeting", m.ID, "err", err)
-		return out, nil
 	}
-	for _, p := range res.Participants {
-		out.Participants = append(out.Participants, ParticipantDTO{Identity: p.Identity, Name: p.Name})
+	me := reqctx.UserID(ctx)
+	ids := []string{me}
+	for _, p := range inside {
+		ids = append(ids, p.Identity)
+	}
+	ps, err := s.store.people(ctx, m, ids)
+	if err != nil {
+		return RoomDTO{}, apperr.Internal.WithCause(err)
+	}
+	mine := rightsOf(m, me, ps[me])
+	out := RoomDTO{MeetingDTO: toMeetingDTO(m), IsHost: mine.Host, IsOwner: mine.Owner, CanSpeak: mine.Speak, CanShare: mine.Share,
+		Hand: ps[me].Hand, Participants: []ParticipantDTO{}, Waiting: []PersonDTO{}, Removed: []PersonDTO{}}
+	for _, p := range inside {
+		it := ps[p.Identity]
+		d := ParticipantDTO{Identity: p.Identity, Name: p.Name, CanSpeak: rightsOf(m, p.Identity, it).Speak, Hand: it.Hand}
+		switch {
+		case p.Identity == m.CreatedBy:
+			d.Role = "host"
+		case it.Cohost:
+			d.Role = "cohost"
+		}
+		out.Participants = append(out.Participants, d)
+	}
+	if mine.Host {
+		for id, p := range ps {
+			switch p.Door {
+			case "waiting":
+				out.Waiting = append(out.Waiting, PersonDTO{Identity: id, Name: p.Name})
+			case "removed":
+				out.Removed = append(out.Removed, PersonDTO{Identity: id, Name: p.Name})
+			}
+		}
+		byName := func(a, b PersonDTO) int { return strings.Compare(a.Name, b.Name) }
+		slices.SortFunc(out.Waiting, byName)
+		slices.SortFunc(out.Removed, byName)
 	}
 	return out, nil
 }
 
-func (s *Service) isHost(ctx context.Context, m Meeting) bool {
-	return m.CreatedBy == reqctx.UserID(ctx) || ownership.RequireAdmin(ctx) == nil
-}
-
-func (s *Service) hostMeeting(ctx context.Context, meetingID string) (Meeting, error) {
+func (s *Service) hostMeeting(ctx context.Context, meetingID string) (Meeting, rights, error) {
 	m, err := s.assertAccess(ctx, meetingID)
 	if err != nil {
-		return Meeting{}, err
+		return Meeting{}, rights{}, err
 	}
-	if !s.isHost(ctx, m) {
-		return Meeting{}, apperr.Forbidden.WithMessage("Chỉ người chủ trì mới làm được việc này")
+	r, _, err := s.rights(ctx, m, reqctx.UserID(ctx))
+	if err != nil {
+		return Meeting{}, rights{}, err
 	}
-	return m, nil
+	if !r.Host {
+		return Meeting{}, rights{}, errNotHost
+	}
+	return m, r, nil
 }
 
 func lkErr(err error) error {
@@ -133,7 +193,7 @@ func lkErr(err error) error {
 
 // Mute turns off every microphone the participant is publishing. They can turn it back on.
 func (s *Service) Mute(ctx context.Context, meetingID, identity string) error {
-	m, err := s.hostMeeting(ctx, meetingID)
+	m, _, err := s.target(ctx, meetingID, identity)
 	if err != nil {
 		return err
 	}
@@ -155,13 +215,24 @@ func (s *Service) Mute(ctx context.Context, meetingID, identity string) error {
 	return nil
 }
 
-// Remove sends one participant out of the room. Their invite stands, so they may come back.
+// Remove sends one participant out of the room, or turns away someone who waits. They stay out until
+// a host admits them again or the room empties.
 func (s *Service) Remove(ctx context.Context, meetingID, identity string) error {
-	m, err := s.hostMeeting(ctx, meetingID)
+	m, _, err := s.target(ctx, meetingID, identity)
 	if err != nil {
 		return err
 	}
-	if err := s.roomAPI(ctx, "RemoveParticipant", m.RoomName, map[string]any{"room": m.RoomName, "identity": identity}, nil); err != nil {
+	ps, err := s.store.people(ctx, m, []string{identity})
+	if err != nil {
+		return apperr.Internal.WithCause(err)
+	}
+	if _, member := ps[identity]; member {
+		if err := s.store.setDoor(ctx, m, identity, "removed"); err != nil {
+			return apperr.Internal.WithCause(err)
+		}
+	}
+	defer s.changed(ctx, m, identity)
+	if err := s.roomAPI(ctx, "RemoveParticipant", m.RoomName, map[string]any{"room": m.RoomName, "identity": identity}, nil); err != nil && !errors.Is(err, errGone) {
 		return lkErr(err)
 	}
 	return nil
@@ -169,11 +240,11 @@ func (s *Service) Remove(ctx context.Context, meetingID, identity string) error 
 
 // End closes the room for everyone. The next join opens it afresh (recurring meetings reuse it).
 func (s *Service) End(ctx context.Context, meetingID string) error {
-	m, err := s.hostMeeting(ctx, meetingID)
+	m, _, err := s.hostMeeting(ctx, meetingID)
 	if err != nil {
 		return err
 	}
-	if err := s.roomAPI(ctx, "DeleteRoom", m.RoomName, map[string]any{"room": m.RoomName}, nil); err != nil {
+	if err := s.roomAPI(ctx, "DeleteRoom", m.RoomName, map[string]any{"room": m.RoomName}, nil); err != nil && !errors.Is(err, errGone) {
 		return lkErr(err)
 	}
 	return nil

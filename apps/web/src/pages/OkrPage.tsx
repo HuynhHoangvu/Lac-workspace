@@ -103,31 +103,31 @@ export function OkrPage() {
   }, [objectives, statusFilter]);
 
   return (
-    <div className="flex h-full flex-col bg-slate-50/50 overflow-y-auto safe-bottom-nav">
+    <div className="enter flex h-full flex-col bg-slate-50/50 overflow-y-auto safe-bottom-nav">
       {/* ── LẠC Monochrome Hero Header ── */}
-      <div className="rounded-b-[2rem] bg-black px-4 pt-6 pb-7 text-white shadow-xl sm:rounded-b-[2.5rem] sm:px-6 sm:pt-7 sm:pb-8">
+      <div className="hero rounded-b-[2rem] bg-black px-4 pt-6 pb-7 text-white shadow-xl sm:rounded-b-[2.5rem] sm:px-6 sm:pt-7 sm:pb-8">
         <div className="mx-auto max-w-6xl space-y-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="hero-top flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3 sm:items-center">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20 backdrop-blur-sm sm:h-12 sm:w-12">
+              <div className="hero-more flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20 backdrop-blur-sm sm:h-12 sm:w-12">
                 <IconOkr className="h-6 w-6 text-white" />
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Quản lý Mục tiêu & Kết quả (OKR)</h1>
-                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/90">
+                  <h1 className="text-xl font-bold tracking-tight sm:text-2xl"><span className="sm:hidden">OKR</span><span className="hidden sm:inline">Quản lý Mục tiêu & Kết quả (OKR)</span></h1>
+                  <span className="hero-more rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/90">
                     LẠC Strategy
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-white/70">
+                <p className="hero-more mt-0.5 text-xs text-white/70">
                   Thiết lập mục tiêu minh bạch, đo lường kết quả then chốt và thúc đẩy tăng trưởng bền vững
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="hero-act flex flex-wrap items-center gap-2 max-sm:!shrink">
               {/* Cycle selector */}
-              <div className="relative w-full sm:w-auto">
+              <div className="relative w-full min-w-0 sm:w-auto">
                 <select
                   value={activeCycle?.id || ""}
                   onChange={(e) => setSelectedCycleId(e.target.value)}
@@ -150,7 +150,7 @@ export function OkrPage() {
                   title="Tạo chu kỳ mới"
                 >
                   <IconPlus className="mr-1 inline-block h-3.5 w-3.5 align-[-2px]" />
-                  Chu kỳ
+                  <span className="max-sm:sr-only">Chu kỳ</span>
                 </button>
               )}
 
@@ -159,15 +159,15 @@ export function OkrPage() {
                 onClick={() => setShowCreateObj(true)}
                 className="touch-target-row flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-semibold text-black shadow-md transition-all motion-reduce:transition-none hover:scale-[1.02] hover:bg-white/90 active:scale-[0.98] sm:flex-initial md:min-h-0"
               >
-                <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>Mục tiêu mới</span>
+                <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span className="sm:hidden">Mục tiêu</span><span className="hidden sm:inline">Mục tiêu mới</span>
               </button>
             </div>
           </div>
 
           {/* Stats Bar */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5 [&>*:first-child]:col-span-2 lg:[&>*:first-child]:col-span-1">
+          <div className="hero-stats grid grid-cols-2 gap-3 lg:grid-cols-5 [&>*:first-child]:col-span-2 lg:[&>*:first-child]:col-span-1">
             <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5 backdrop-blur-sm">
-              <span className="text-[11px] font-medium text-white/60">Tiến độ trung bình</span>
+              <span className="text-[11px] font-medium text-white/60"><span className="sm:hidden">Tiến độ</span><span className="hidden sm:inline">Tiến độ trung bình</span></span>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="text-2xl font-bold tracking-tight text-white">
                   {stats?.average_progress ?? 0}%
@@ -182,19 +182,19 @@ export function OkrPage() {
             </div>
 
             <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5 backdrop-blur-sm">
-              <span className="text-[11px] font-medium text-white/60">Tổng mục tiêu</span>
+              <span className="text-[11px] font-medium text-white/60"><span className="sm:hidden">Mục tiêu</span><span className="hidden sm:inline">Tổng mục tiêu</span></span>
               <p className="mt-1 text-2xl font-bold tracking-tight text-white">{stats?.total_objectives ?? 0}</p>
               <span className="text-[11px] text-white/40">trong chu kỳ</span>
             </div>
 
             <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5 backdrop-blur-sm">
-              <span className="text-[11px] font-medium text-emerald-400">Đúng tiến độ</span>
+              <span className="text-[11px] font-medium text-emerald-400"><span className="sm:hidden">Đúng hạn</span><span className="hidden sm:inline">Đúng tiến độ</span></span>
               <p className="mt-1 text-2xl font-bold tracking-tight text-emerald-300">{stats?.on_track_count ?? 0}</p>
               <span className="text-[11px] text-white/40">duy trì tốt</span>
             </div>
 
             <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5 backdrop-blur-sm">
-              <span className="text-[11px] font-medium text-amber-400">Có rủi ro / Chậm</span>
+              <span className="text-[11px] font-medium text-amber-400"><span className="sm:hidden">Rủi ro</span><span className="hidden sm:inline">Có rủi ro / Chậm</span></span>
               <p className="mt-1 text-2xl font-bold tracking-tight text-amber-300">
                 {(stats?.at_risk_count ?? 0) + (stats?.behind_count ?? 0)}
               </p>
@@ -202,7 +202,7 @@ export function OkrPage() {
             </div>
 
             <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5 backdrop-blur-sm sm:col-span-2 lg:col-span-1">
-              <span className="text-[11px] font-medium text-blue-400">Đã hoàn thành</span>
+              <span className="text-[11px] font-medium text-blue-400"><span className="sm:hidden">Xong</span><span className="hidden sm:inline">Đã hoàn thành</span></span>
               <p className="mt-1 text-2xl font-bold tracking-tight text-blue-300">{stats?.achieved_count ?? 0}</p>
               <span className="text-[11px] text-white/40">đạt mốc 100%</span>
             </div>
@@ -211,7 +211,7 @@ export function OkrPage() {
       </div>
 
       {/* ── Main Content Area ── */}
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 space-y-6">
+      <div className="mx-auto w-full max-w-6xl space-y-3 px-4 py-3 sm:space-y-6 sm:py-6">
         {/* Navigation Tabs and Controls */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-xl bg-gray-200/60 p-1">
@@ -235,12 +235,12 @@ export function OkrPage() {
                   : "text-gray-600 hover:text-black"
               }`}
             >
-              Cây liên kết mục tiêu (Alignment Tree)
+              <span className="sm:hidden">Cây liên kết</span><span className="hidden sm:inline">Cây liên kết mục tiêu (Alignment Tree)</span>
             </button>
           </div>
 
           {activeTab === "list" && (
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:flex-wrap sm:items-center">
               {/* Level Filter */}
               <select
                 value={levelFilter}
@@ -272,7 +272,7 @@ export function OkrPage() {
                 placeholder="Tìm mục tiêu, kết quả..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="input-mobile-safe w-full rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs placeholder:text-gray-400 shadow-sm focus:border-black focus:outline-none focus:ring-1 focus:ring-black sm:w-56 md:h-9"
+                className="input-mobile-safe w-full rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs col-span-2 placeholder:text-gray-400 shadow-sm focus:border-black focus:outline-none focus:ring-1 focus:ring-black sm:w-56 md:h-9"
               />
             </div>
           )}
@@ -348,7 +348,7 @@ export function OkrPage() {
             )}
 
             {!treeLoading && treeData && treeData.length > 0 && (
-              <div className="space-y-4">
+              <div className="enter space-y-4">
                 {treeData.map((node) => (
                   <TreeNodeItem
                     key={node.id}
@@ -900,7 +900,7 @@ function CreateKeyResultModal({
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="VD: Cán mốc 15,000 người dùng hoạt động, Doanh thu đạt 5 tỷ VND..."
+            placeholder="VD: Ký 20 hợp đồng mới, doanh thu đạt 5 tỷ đồng..."
             className="input-mobile-safe w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-black focus:outline-none focus:ring-1 focus:ring-black"
           />
         </div>

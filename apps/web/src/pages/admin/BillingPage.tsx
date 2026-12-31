@@ -13,7 +13,6 @@ import {
   EmptyState,
   ListSkeleton,
   Modal,
-  useToast,
 } from "../../components/motion";
 import { ApiError } from "../../lib/api";
 import {
@@ -23,6 +22,7 @@ import {
   type BillingOrder,
   type BillingOrderStatus,
 } from "../../lib/billing";
+import { toast } from "sonner";
 
 type LicenseItem = {
   id: string;
@@ -104,7 +104,6 @@ function formatDateTime(value?: string | null): string {
 }
 
 export function BillingPage() {
-  const toast = useToast();
   const { data, isLoading, isError, error, refetch } = useBilling();
   const createOrder = useCreateBillingOrder();
   const cancelOrder = useCancelBillingOrder();
@@ -145,15 +144,12 @@ export function BillingPage() {
       {
         onSuccess: (order) => {
           setCreatedOrder(order);
-          toast.success(
-            "Đã tạo đơn, chờ thanh toán",
-            `Mã đơn ${order.id} • ${formatVnd(order.amount_vnd)}`
-          );
+          toast.success("Đã tạo đơn, chờ thanh toán", { description: `Mã đơn ${order.id} • ${formatVnd(order.amount_vnd)}` });
         },
         onError: (err) => {
           const msg = errMsg(err);
           setOrderFormError(msg);
-          toast.error("Không thể tạo đơn hàng", msg);
+          toast.error("Không thể tạo đơn hàng", { description: msg });
         },
       }
     );
@@ -163,10 +159,10 @@ export function BillingPage() {
     if (order.status !== "pending_payment") return;
     cancelOrder.mutate(order.id, {
       onSuccess: () => {
-        toast.success("Đã hủy đơn hàng", `Mã đơn ${order.id}`);
+        toast.success("Đã hủy đơn hàng", { description: `Mã đơn ${order.id}` });
       },
       onError: (err) => {
-        toast.error("Không thể hủy đơn hàng", errMsg(err));
+        toast.error("Không thể hủy đơn hàng", { description: errMsg(err) });
       },
     });
   };
@@ -235,7 +231,7 @@ export function BillingPage() {
   const orders = data.orders ?? [];
 
   return (
-    <div className="space-y-6">
+    <div className="enter space-y-6">
       <PageHeader
         title="Gói cước, Bản quyền & Thanh toán"
         actions={
@@ -413,7 +409,7 @@ export function BillingPage() {
           </span>
         </div>
 
-        <div className="divide-y divide-slate-100">
+        <div className="enter divide-y divide-slate-100">
           {licenses.map((lic) => (
             <div
               key={lic.id}
@@ -471,7 +467,7 @@ export function BillingPage() {
             compact
           />
         ) : (
-          <div className="mt-4 divide-y divide-slate-100">
+          <div className="enter mt-4 divide-y divide-slate-100">
             {orders.map((order) => {
               const statusMeta =
                 ORDER_STATUS_CONFIG[order.status] ?? {

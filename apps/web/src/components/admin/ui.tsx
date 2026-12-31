@@ -2,7 +2,9 @@ import { confirmDialog } from "../confirm";
 // Shared building blocks for the Admin Console pages: page header, section
 // card, badges, toggle, stat tile, tabs and a promise-based confirm dialog.
 
-import { type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { useId, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { CountUp, SLIDE } from "../motion";
 import { ApiError } from "../../lib/api";
 
 export const errMsg = (e: unknown) =>
@@ -93,7 +95,7 @@ export function StatCard({ label, value, hint }: { label: string; value: ReactNo
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="text-xs font-medium text-slate-500">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">{value}</div>
+      <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight text-slate-900">{typeof value === "number" ? <CountUp value={value} once={label} /> : value}</div>
       {hint && <div className="mt-0.5 text-[11px] text-slate-400">{hint}</div>}
     </div>
   );
@@ -104,6 +106,8 @@ export function Tabs<T extends string>({ value, onChange, tabs }: {
   onChange: (v: T) => void;
   tabs: { value: T; label: string; count?: number }[];
 }) {
+  const line = useId();
+  const still = useReducedMotion();
   return (
     <div className="no-scrollbar mb-4 flex gap-1 overflow-x-auto border-b border-slate-200" role="tablist">
       {tabs.map((t) => (
@@ -112,12 +116,13 @@ export function Tabs<T extends string>({ value, onChange, tabs }: {
           role="tab"
           aria-selected={value === t.value}
           onClick={() => onChange(t.value)}
-          className={`touch-target-row -mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-xs font-medium transition-colors motion-reduce:transition-none md:min-h-0 ${
-            value === t.value ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"
+          className={`touch-target-row relative shrink-0 whitespace-nowrap px-3 py-2 text-xs font-medium transition-colors motion-reduce:transition-none md:min-h-0 ${
+            value === t.value ? "text-slate-900" : "text-slate-500 hover:text-slate-800"
           }`}
         >
           {t.label}
           {t.count !== undefined && <span className="ml-1.5 text-slate-400">{t.count}</span>}
+          {value === t.value && <motion.span layoutId={line} transition={still ? { duration: 0 } : SLIDE} className="absolute inset-x-0 bottom-0 h-0.5 bg-slate-900" />}
         </button>
       ))}
     </div>
@@ -138,7 +143,7 @@ export function Button({ children, variant = "secondary", ...props }: {
     <button
       type="button"
       {...props}
-      className={`touch-target-row inline-flex items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50 md:h-8 md:min-h-0 ${styles} ${props.className ?? ""}`}
+      className={`press touch-target-row inline-flex items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 md:h-8 md:min-h-0 ${styles} ${props.className ?? ""}`}
     >
       {children}
     </button>

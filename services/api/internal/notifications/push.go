@@ -30,6 +30,9 @@ type delivery struct {
 	Link   string
 	Tag    string
 	Urgent bool
+	Quiet  bool
+	// Approve is an approval request the person can grant from the notification itself.
+	Approve string
 }
 
 // PushKey is what a browser needs to subscribe; empty when push is off.
@@ -65,7 +68,7 @@ var vnZone = time.FixedZone("ICT", 7*3600)
 func (s *Service) push(ctx context.Context, tenantID string, ds []delivery) {
 	quiet := quietHours(time.Now())
 	for _, d := range ds {
-		if quiet && !d.Urgent {
+		if d.Quiet || (quiet && !d.Urgent) {
 			continue
 		}
 		devices, err := s.store.webPushDevices(ctx, tenantID, d.UserID)
@@ -73,7 +76,7 @@ func (s *Service) push(ctx context.Context, tenantID string, ds []delivery) {
 			slog.ErrorContext(ctx, "push: devices", "err", err)
 			continue
 		}
-		payload, _ := json.Marshal(map[string]string{"title": d.Title, "body": short(d.Body), "link": d.Link, "tag": d.Tag})
+		payload, _ := json.Marshal(map[string]string{"title": d.Title, "body": short(d.Body), "link": d.Link, "tag": d.Tag, "approve": d.Approve, "workspace": tenantID})
 		for _, dev := range devices {
 			var sub webpush.Subscription
 			if json.Unmarshal([]byte(dev.token), &sub) != nil {

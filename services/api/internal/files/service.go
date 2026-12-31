@@ -157,6 +157,12 @@ func (s *Service) Get(ctx context.Context, fileID string) (File, string, error) 
 	if err := fileaccess.Check(ctx, s.store.db, fileID); err != nil {
 		return File{}, "", err
 	}
+	return s.Open(ctx, fileID)
+}
+
+// Open is Get for a module that has already checked that the caller may see the record the file is
+// attached to.
+func (s *Service) Open(ctx context.Context, fileID string) (File, string, error) {
 	f, err := s.store.get(ctx, reqctx.TenantID(ctx), fileID)
 	if err != nil {
 		return File{}, "", err

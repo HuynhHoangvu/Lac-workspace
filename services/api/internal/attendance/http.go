@@ -146,7 +146,7 @@ func (h *handler) today(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	httpx.OK(w, map[string]any{"records": toRecordDTOs(v.Records), "zones": toZoneDTOs(v.Zones), "shift": v.Shift, "auto_open": v.AutoOpen})
+	httpx.OK(w, map[string]any{"records": toRecordDTOs(v.Records), "zones": toZoneDTOs(v.Zones), "shift": v.Shift, "auto_open": v.AutoOpen, "due": v.Due})
 }
 
 func (h *handler) clock(w http.ResponseWriter, r *http.Request) {

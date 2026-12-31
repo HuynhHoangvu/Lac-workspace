@@ -65,31 +65,31 @@ export function SlidesPage() {
   const totalSlides = decks?.reduce((acc, d) => acc + (d.slide_count || 0), 0) ?? 0;
 
   return (
-    <div className="flex h-full flex-col bg-slate-50/50 overflow-y-auto safe-bottom-nav">
+    <div className="enter flex h-full flex-col bg-slate-50/50 overflow-y-auto safe-bottom-nav">
       {/* ── LẠC Monochrome Hero Header ── */}
-      <div className="rounded-b-[2rem] bg-black px-4 pt-6 pb-7 text-white shadow-xl sm:rounded-b-[2.5rem] sm:px-6 sm:pt-7 sm:pb-8">
+      <div className="hero rounded-b-[2rem] bg-black px-4 pt-6 pb-7 text-white shadow-xl sm:rounded-b-[2.5rem] sm:px-6 sm:pt-7 sm:pb-8">
         <div className="mx-auto max-w-6xl space-y-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="hero-top flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3 sm:items-center">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20 backdrop-blur-sm sm:h-12 sm:w-12">
+              <div className="hero-more flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20 backdrop-blur-sm sm:h-12 sm:w-12">
                 <IconSlides className="h-6 w-6 text-white" />
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
-                    Trình chiếu & Thuyết trình Trực quan (Slides)
+                    <span className="sm:hidden">Trình chiếu</span><span className="hidden sm:inline">Trình chiếu & Thuyết trình Trực quan (Slides)</span>
                   </h1>
-                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/90">
+                  <span className="hero-more rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/90">
                     LẠC Presentation
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-white/70">
+                <p className="hero-more mt-0.5 text-xs text-white/70">
                   Kiến tạo bản thuyết trình ấn tượng, chuẩn hóa trực quan và trình diễn toàn màn hình mượt mà
                 </p>
               </div>
             </div>
 
-            <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
+            <div className="hero-act flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
@@ -101,7 +101,7 @@ export function SlidesPage() {
           </div>
 
           {/* Stats Bar */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="hero-more grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div className="rounded-2xl bg-white/5 border border-white/10 p-3.5 backdrop-blur-sm">
               <span className="text-[11px] font-medium text-white/60">Tổng bản thuyết trình</span>
               <p className="mt-1 text-2xl font-bold tracking-tight text-white">{totalDecks}</p>
@@ -130,7 +130,7 @@ export function SlidesPage() {
       </div>
 
       {/* ── Main Content Area ── */}
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 space-y-6">
+      <div className="mx-auto w-full max-w-6xl space-y-3 px-4 py-3 sm:space-y-6 sm:py-6">
         {/* Search & Filter */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative w-full sm:w-72">
@@ -172,7 +172,7 @@ export function SlidesPage() {
         )}
 
         {!decksLoading && decks && decks.length > 0 && (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="enter grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {decks.map((deck) => (
               <div
                 key={deck.id}

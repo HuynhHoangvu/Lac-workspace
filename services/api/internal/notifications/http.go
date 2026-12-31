@@ -174,7 +174,7 @@ func (h *handler) revokeDevice(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	rows, err := h.svc.List(r.Context(), r.URL.Query().Get("before"), limit)
+	rows, err := h.svc.List(r.Context(), r.URL.Query().Get("box"), r.URL.Query().Get("before"), limit)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -187,12 +187,12 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) unreadCount(w http.ResponseWriter, r *http.Request) {
-	count, err := h.svc.UnreadCount(r.Context())
+	count, todo, fyi, err := h.svc.UnreadCount(r.Context())
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	httpx.OK(w, map[string]int{"count": count})
+	httpx.OK(w, map[string]int{"count": count, "todo": todo, "fyi": fyi})
 }
 
 func (h *handler) markRead(w http.ResponseWriter, r *http.Request) {

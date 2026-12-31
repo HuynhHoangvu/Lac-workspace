@@ -4,6 +4,8 @@ const pages: Record<string, () => Promise<unknown>> = {
   "/": () => import("../pages/WorkplacePage"),
   "/messenger": () => import("../pages/MessengerPage"),
   "/docs": () => import("../pages/DocsPage"),
+  "/crm": () => Promise.all([import("../pages/CrmPage"), window.matchMedia("(min-width: 768px)").matches && import("../components/crm/Board")]),
+  "/crm/report": () => import("../pages/CrmReportPage"),
   "/base": () => import("../pages/BasePage"),
   "/automations": () => import("../pages/AutomationsPage"),
   "/meetings": () => import("../pages/MeetingsPage"),
@@ -27,7 +29,7 @@ const pages: Record<string, () => Promise<unknown>> = {
 
 export function preloadPage(path: string) {
   // A failed download is retried by the real navigation.
-  pages[path]?.().catch(() => undefined);
+  (pages[path] ?? (path.startsWith("/crm/deals/") ? () => import("../pages/CrmDealPage") : undefined))?.().catch(() => undefined);
 }
 
 function onIntent(e: Event) {

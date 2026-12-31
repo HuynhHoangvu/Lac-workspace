@@ -34,7 +34,7 @@ export function usePrompt() {
 
   const modal = state ? (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4">
-      <div className="reveal w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label={state.title} className="reveal w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
         <h2 className="mb-3 text-sm font-semibold text-slate-900">{state.title}</h2>
         {state.options ? (
           <select

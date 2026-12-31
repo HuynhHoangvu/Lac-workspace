@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -14,6 +15,7 @@ import (
 	"github.com/lark-platform/api/internal/approval"
 	"github.com/lark-platform/api/internal/attendance"
 	"github.com/lark-platform/api/internal/calendar"
+	"github.com/lark-platform/api/internal/crm"
 	"github.com/lark-platform/api/internal/meegle"
 	"github.com/lark-platform/api/internal/notifications"
 	"github.com/lark-platform/api/shared/apperr"
@@ -33,6 +35,7 @@ type homeModule struct {
 	attend   *attendance.Service
 	calendar *calendar.Service
 	meegle   *meegle.Service
+	crm      *crm.Service
 	notices  *notifications.Service
 	require  func(http.Handler) http.Handler
 	tenant   func(http.Handler) http.Handler
@@ -54,6 +57,7 @@ type homeItem struct {
 	At    time.Time `json:"at,omitzero"`
 	Due   string    `json:"due,omitempty"`
 	Flag  string    `json:"flag,omitempty"` // overdue, soon, live, ...
+	Join  string    `json:"join,omitempty"` // video room of a meeting that is not over
 }
 
 type homeBlock struct {
@@ -99,7 +103,7 @@ func (m *homeModule) get(w http.ResponseWriter, r *http.Request) {
 
 	if on("attendance") {
 		if v, err := m.attend.Today(ctx); ok("attendance", err) {
-			a := map[string]any{"shift": v.Shift, "auto_open": v.AutoOpen}
+			a := map[string]any{"shift": v.Shift, "auto_open": v.AutoOpen, "due": v.Due}
 			for _, rec := range v.Records {
 				if rec.Status != "rejected" {
 					a["last_kind"], a["last_at"] = rec.Kind, rec.At
@@ -139,6 +143,9 @@ func (m *homeModule) get(w http.ResponseWriter, r *http.Request) {
 				it := homeItem{ID: o.ID, Title: o.Title, Sub: o.Location, At: o.Occ.Start}
 				if o.MeetingID != nil {
 					it.Flag = "meeting"
+					if o.Occ.End.After(time.Now()) {
+						it.Join = "/meetings?room=" + *o.MeetingID
+					}
 				}
 				b.Items = append(b.Items, it)
 			}
@@ -178,6 +185,22 @@ func (m *homeModule) get(w http.ResponseWriter, r *http.Request) {
 			})
 			b.Items = b.Items[:min(len(b.Items), 6)]
 			out["tasks"] = map[string]any{"count": b.Count, "overdue": overdue, "items": b.Items}
+		}
+	}
+
+	if on("crm") {
+		if deals, err := m.crm.Due(ctx); ok("crm", err) {
+			b := homeBlock{Count: len(deals), Items: []homeItem{}}
+			overdue := 0
+			for _, d := range deals {
+				it := homeItem{ID: d.ID, Title: d.Customer, Sub: strings.TrimSpace(d.Next.DueTime + " " + d.Next.Title), Due: d.Next.DueOn}
+				if it.Due < day {
+					it.Flag = "overdue"
+					overdue++
+				}
+				b.Items = append(b.Items, it)
+			}
+			out["customers"] = map[string]any{"count": b.Count, "overdue": overdue, "items": b.Items[:min(len(b.Items), 5)]}
 		}
 	}
 

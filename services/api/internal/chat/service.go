@@ -8,6 +8,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/lark-platform/api/shared/apperr"
 	"github.com/lark-platform/api/shared/events"
+	"github.com/lark-platform/api/shared/orgtree"
 	"github.com/lark-platform/api/shared/reqctx"
 )
 
@@ -31,12 +33,18 @@ type FileGuard interface {
 	AllReady(ctx context.Context, fileIDs []string) (bool, error)
 }
 
+// ChannelPolicy says whether plain members may open channels (implemented by admin.Service).
+type ChannelPolicy interface {
+	MembersCanCreateChannels(ctx context.Context) bool
+}
+
 type Service struct {
 	store *store
 	hub   *Hub
 	bus   *events.Bus
 	wsm   WorkspaceMembers
 	files FileGuard
+	rules ChannelPolicy
 }
 
 const maxPageSize = 100
@@ -76,6 +84,26 @@ func (s *Service) CreateDirect(ctx context.Context, otherUserID string) (Convers
 	return created, nil
 }
 
+// mayCreate: a channel speaks for the company, so it takes an admin or a department head unless
+// the workspace opened it to everyone. Any colleague may start a group; guests may do neither.
+func (s *Service) mayCreate(ctx context.Context, typ string) error {
+	t, _ := reqctx.TenantFrom(ctx)
+	if t.Role == "GUEST" {
+		return apperr.New(http.StatusForbidden, "GUEST_CANNOT_CREATE", "Khách không tạo được nhóm hay kênh")
+	}
+	if typ == "GROUP" || t.Role == "OWNER" || t.Role == "ADMIN" || (s.rules != nil && s.rules.MembersCanCreateChannels(ctx)) {
+		return nil
+	}
+	team, err := orgtree.ManagedUsers(ctx, s.store.db, t.ID, reqctx.UserID(ctx))
+	if err != nil {
+		return apperr.Internal.WithCause(err)
+	}
+	if len(team) == 0 {
+		return apperr.New(http.StatusForbidden, "CHANNEL_NOT_ALLOWED", "Chỉ trưởng phòng và quản trị tạo được kênh. Bạn có thể tạo nhóm.")
+	}
+	return nil
+}
+
 func (s *Service) CreateGroup(ctx context.Context, typ, title string, memberIDs []string) (Conversation, error) {
 	tenantID, me := reqctx.TenantID(ctx), reqctx.UserID(ctx)
 	typ = strings.ToUpper(typ)
@@ -84,6 +112,9 @@ func (s *Service) CreateGroup(ctx context.Context, typ, title string, memberIDs 
 	}
 	if strings.TrimSpace(title) == "" {
 		return Conversation{}, apperr.Validation.WithFields(map[string]any{"title": "required"})
+	}
+	if err := s.mayCreate(ctx, typ); err != nil {
+		return Conversation{}, err
 	}
 	members := map[string]struct{}{me: {}}
 	for _, uid := range memberIDs {

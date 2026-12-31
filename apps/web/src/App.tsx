@@ -26,12 +26,15 @@ const SlidesPage = lazy(() => import("./pages/SlidesPage").then((m) => ({ defaul
 const MeeglePage = lazy(() => import("./pages/MeeglePage").then((m) => ({ default: m.MeeglePage })));
 const RoomsPage = lazy(() => import("./pages/RoomsPage").then((m) => ({ default: m.RoomsPage })));
 const RecordsPage = lazy(() => import("./pages/RecordsPage").then((m) => ({ default: m.RecordsPage })));
+const CrmPage = lazy(() => import("./pages/CrmPage").then((m) => ({ default: m.CrmPage })));
+const CrmDealPage = lazy(() => import("./pages/CrmDealPage").then((m) => ({ default: m.CrmDealPage })));
+const CrmReportPage = lazy(() => import("./pages/CrmReportPage").then((m) => ({ default: m.CrmReportPage })));
+const SalesAdminPage = lazy(() => import("./pages/admin/SalesAdminPage").then((m) => ({ default: m.SalesAdminPage })));
 const DocsHub = lazy(() => import("./pages/DocsHub").then((m) => ({ default: m.DocsHub })));
 const WorkplacePage = lazy(() => import("./pages/WorkplacePage").then((m) => ({ default: m.WorkplacePage })));
 const AttendanceZonesPage = lazy(() => import("./pages/admin/AttendanceZonesPage").then((m) => ({ default: m.AttendanceZonesPage })));
 import { Toaster } from "sonner";
 import { ConfirmHost } from "./components/confirm";
-import { ToastProvider } from "./components/motion";
 const AccountPage = lazy(() => import("./pages/AccountPage").then((m) => ({ default: m.AccountPage })));
 import { useFeatures, type ProductKey } from "./lib/admin";
 import { AdminLayout, AdminMenuPage } from "./pages/admin/AdminLayout";
@@ -99,10 +102,9 @@ function Product({ name, children }: { name: ProductKey; children: JSX.Element }
 export function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <ToastProvider>
         <AuthProvider>
           <ConfirmHost />
-          <Toaster position="top-center" toastOptions={{ style: { background: "#000", color: "#fff", border: "none" } }} />
+          <Toaster position="top-center" toastOptions={{ style: { background: "#000", color: "#fff", border: "none" }, classNames: { description: "!text-white/70", actionButton: "!bg-white !text-black" } }} />
       <Suspense fallback={<Splash />}>
       <Routes>
         <Route path="/login" element={<PageFade><LoginPage /></PageFade>} />
@@ -140,6 +142,9 @@ export function App() {
             <Route path="slides" element={<PageFade><Product name="slides"><SlidesPage /></Product></PageFade>} />
             <Route path="records" element={<PageFade><Product name="records"><RecordsPage /></Product></PageFade>} />
           </Route>
+          <Route path="crm" element={<PageFade><Product name="crm"><CrmPage /></Product></PageFade>} />
+          <Route path="crm/report" element={<PageFade><Product name="crm"><CrmReportPage /></Product></PageFade>} />
+          <Route path="crm/deals/:id" element={<PageFade><Product name="crm"><CrmDealPage /></Product></PageFade>} />
           <Route path="base" element={<PageFade><Product name="base"><BasePage /></Product></PageFade>} />
           <Route path="automations" element={<PageFade><Product name="automations"><AutomationsPage /></Product></PageFade>} />
           <Route path="meetings" element={<PageFade><Product name="meetings"><MeetingsPage /></Product></PageFade>} />
@@ -167,6 +172,7 @@ export function App() {
             <Route path="audit" element={<PageFade><AuditLogPage /></PageFade>} />
             <Route path="apps/integrations" element={<PageFade><IntegrationsPage /></PageFade>} />
             <Route path="apps/automations" element={<PageFade><Product name="automations"><AutomationsPage /></Product></PageFade>} />
+            <Route path="apps/sales" element={<PageFade><Product name="crm"><SalesAdminPage /></Product></PageFade>} />
             <Route path="apps/attendance" element={<PageFade><Product name="attendance"><Suspense fallback={null}><AttendanceZonesPage /></Suspense></Product></PageFade>} />
             <Route path="analytics" element={<PageFade><AnalyticsPage /></PageFade>} />
             <Route path="company" element={<PageFade><CompanyPage /></PageFade>} />
@@ -184,7 +190,6 @@ export function App() {
       </Routes>
       </Suspense>
         </AuthProvider>
-      </ToastProvider>
     </MotionConfig>
   );
 }

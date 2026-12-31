@@ -22,7 +22,7 @@ export function SessionsPage() {
   const [err, setErr] = useState<string>();
 
   return (
-    <div>
+    <div className="enter">
       {dialog}
       <PageHeader
         title="Phiên đăng nhập"
@@ -52,7 +52,7 @@ export function SessionsPage() {
               <th className={thCls}></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="enter">
             {data.map((s) => (
               <tr key={s.id} className="border-b border-slate-100 last:border-0">
                 <td className={tdCls} data-label="Thành viên">

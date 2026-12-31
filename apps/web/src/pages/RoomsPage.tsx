@@ -42,25 +42,25 @@ export function RoomsPage() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="h-full overflow-y-auto bg-slate-50/50 pb-10 safe-bottom-nav">
+      <div className="enter h-full overflow-y-auto bg-slate-50/50 pb-10 safe-bottom-nav">
         {/* LẠC Curved Black Hero Header */}
-        <div className="rounded-b-[2rem] sm:rounded-b-[2.5rem] bg-black text-white px-4 pt-6 pb-7 sm:px-6 sm:pt-7 sm:pb-8 shadow-xl relative overflow-hidden">
+        <div className="hero rounded-b-[2rem] sm:rounded-b-[2.5rem] bg-black text-white px-4 pt-6 pb-7 sm:px-6 sm:pt-7 sm:pb-8 shadow-xl relative overflow-hidden">
           <div className="max-w-7xl mx-auto relative z-10">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="hero-top flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="min-w-0">
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium text-white/90 backdrop-blur-sm">
+                <div className="hero-more inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium text-white/90 backdrop-blur-sm">
                   <IconRooms className="w-3.5 h-3.5 text-white shrink-0" />
                   <span>Quản lý Phòng họp & Không gian</span>
                 </div>
                 <h1 className="mt-3 text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-white">
-                  Đặt Phòng Họp & Hội Nghị Doanh Nghiệp
+                  <span className="sm:hidden">Phòng họp</span><span className="hidden sm:inline">Đặt Phòng Họp & Hội Nghị Doanh Nghiệp</span>
                 </h1>
-                <p className="mt-1.5 text-sm text-slate-300 max-w-2xl">
+                <p className="hero-more mt-1.5 text-sm text-slate-300 max-w-2xl">
                   Kiểm tra trạng thái thời gian thực, trang thiết bị hội nghị và điều phối lịch họp liền mạch.
                 </p>
               </div>
 
-              <div className="w-full md:w-auto shrink-0">
+              <div className="hero-act w-full md:w-auto shrink-0">
                 {can() && (
                   <button
                     type="button"
@@ -74,21 +74,21 @@ export function RoomsPage() {
             </div>
 
             {/* Metric Chips */}
-            <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="hero-stats mt-6 grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-sm">
-                <div className="text-[11px] font-medium text-slate-400">Đang sẵn sàng</div>
+                <div className="text-[11px] font-medium text-slate-400"><span className="sm:hidden">Sẵn sàng</span><span className="hidden sm:inline">Đang sẵn sàng</span></div>
                 <div className="mt-1 text-2xl font-bold text-white">{availableRooms}</div>
               </div>
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-sm">
-                <div className="text-[11px] font-medium text-slate-400">Đang có cuộc họp</div>
+                <div className="text-[11px] font-medium text-slate-400"><span className="sm:hidden">Đang họp</span><span className="hidden sm:inline">Đang có cuộc họp</span></div>
                 <div className="mt-1 text-2xl font-bold text-white">{occupiedRooms}</div>
               </div>
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-sm">
-                <div className="text-[11px] font-medium text-slate-400">Tổng sức chứa</div>
+                <div className="text-[11px] font-medium text-slate-400"><span className="sm:hidden">Sức chứa</span><span className="hidden sm:inline">Tổng sức chứa</span></div>
                 <div className="mt-1 text-2xl font-bold text-white">{totalCapacity} chỗ</div>
               </div>
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-sm">
-                <div className="text-[11px] font-medium text-slate-400">Tổng số phòng</div>
+                <div className="text-[11px] font-medium text-slate-400"><span className="sm:hidden">Tổng phòng</span><span className="hidden sm:inline">Tổng số phòng</span></div>
                 <div className="mt-1 text-2xl font-bold text-white">{totalRooms}</div>
               </div>
             </div>
@@ -96,13 +96,13 @@ export function RoomsPage() {
         </div>
 
         {/* Main Body */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-6 sm:mt-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 mt-3 sm:mt-8">
           {/* Filter Controls */}
           <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
             {[
               { id: "all", label: "Tất cả phòng" },
-              { id: "available", label: "Phòng đang sẵn sàng" },
-              { id: "maintenance", label: "Bảo trì thiết bị" },
+              { id: "available", label: "Đang sẵn sàng" },
+              { id: "maintenance", label: "Bảo trì" },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -120,7 +120,7 @@ export function RoomsPage() {
           </div>
 
           {/* Rooms Grid */}
-          <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="enter mt-3 grid grid-cols-1 gap-3 sm:mt-6 sm:gap-6 md:grid-cols-2 lg:grid-cols-3">
             {isLoading ? (
               Array.from({ length: 3 }).map((_, i) => (
                 <div key={i} className="h-64 bg-white rounded-3xl border border-slate-200 animate-pulse motion-reduce:animate-none" />
@@ -140,7 +140,7 @@ export function RoomsPage() {
                   whileHover={{ y: -3 }}
                   className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition-all flex flex-col justify-between group"
                 >
-                  <div className="p-6">
+                  <div className="p-4 sm:p-6">
                     {/* Top Meta Bar */}
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-semibold text-slate-500">
@@ -169,7 +169,7 @@ export function RoomsPage() {
                     </div>
 
                     {/* Room Name */}
-                    <h3 className="mt-3 text-lg font-bold text-slate-900 group-hover:text-black transition-colors">
+                    <h3 className="mt-1 text-base font-bold sm:mt-3 sm:text-lg text-slate-900 group-hover:text-black transition-colors">
                       {room.name}
                     </h3>
 

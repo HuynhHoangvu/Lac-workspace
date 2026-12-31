@@ -46,7 +46,6 @@ type Service struct {
 const (
 	maxAccuracyM = 150.0
 	maxZones     = 50
-	remindAfter  = 18*time.Hour + 30*time.Minute // local time of day
 )
 
 func (s *Service) isAdmin(ctx context.Context) bool {
@@ -271,7 +270,8 @@ type TodayView struct {
 	Records  []Record
 	Zones    []Zone
 	Shift    *Shift
-	AutoOpen bool // an automatic clock-in would be accepted now (zone permitting)
+	AutoOpen bool   // an automatic clock-in would be accepted now (zone permitting)
+	Due      string // in or out when it is time to clock and they have not, else empty
 }
 
 func (s *Service) Today(ctx context.Context) (TodayView, error) {
@@ -294,7 +294,15 @@ func (s *Service) Today(ctx context.Context) (TodayView, error) {
 	if err != nil {
 		return TodayView{}, wrap(err)
 	}
-	return TodayView{Records: recs, Zones: zs, Shift: sh, AutoOpen: why == ""}, nil
+	v := TodayView{Records: recs, Zones: zs, Shift: sh, AutoOpen: why == ""}
+	due, err := s.store.dueClocks(ctx, tid, uid, time.Now().In(s.loc))
+	if err != nil {
+		return TodayView{}, wrap(err)
+	}
+	if len(due) > 0 {
+		v.Due = due[0].Kind
+	}
+	return v, nil
 }
 
 func (s *Service) monthBounds(month string) (time.Time, time.Time, error) {
@@ -408,8 +416,7 @@ func (s *Service) Review(ctx context.Context, recordID, decision, note string) (
 
 // ── reminders ──────────────────────────────────────────────────────────────
 
-// RunReminders nudges users who clocked in today but not out, once per day,
-// after 18:30 local time.
+// RunReminders nudges people who should have clocked in or out by now, once a day each.
 func (s *Service) RunReminders(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -418,26 +425,34 @@ func (s *Service) RunReminders(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.remindOnce(ctx, time.Now())
+			s.Remind(ctx, time.Now())
 		}
 	}
 }
 
-func (s *Service) remindOnce(ctx context.Context, now time.Time) {
-	from, to := s.dayBounds(now)
-	if now.Sub(from) < remindAfter || s.notify == nil {
+// Remind sends the reminders due at now; the key keeps each to one per person and day.
+func (s *Service) Remind(ctx context.Context, now time.Time) {
+	if s.notify == nil {
 		return
 	}
-	open, err := s.store.openShifts(ctx, from, to)
+	due, err := s.store.dueClocks(ctx, "", "", now.In(s.loc))
 	if err != nil {
 		slog.Warn("attendance reminders", "err", err)
 		return
 	}
-	date := from.Format("2006-01-02")
-	for _, o := range open {
-		key := fmt.Sprintf("att-out:%s:%s", o.UserID, date)
-		_ = s.notify.Notify(ctx, o.TenantID, []string{o.UserID}, key, "attendance.reminder",
-			"Nhắc chấm công ra", "Cảm ơn bạn đã làm việc chăm chỉ. Đừng quên chấm công ra.", "", nil)
+	date := now.In(s.loc).Format("2006-01-02")
+	for _, d := range due {
+		title, body := "Bạn chưa ra ca", "Hết giờ làm rồi. Bấm để ra ca."
+		if d.Kind == "in" {
+			title = "Đến giờ vào ca"
+			body = fmt.Sprintf("Ca %s bắt đầu lúc %02d:%02d. Bấm để vào ca.", d.Shift, d.StartMin/60, d.StartMin%60)
+		}
+		link := "/attendance"
+		if d.Chat {
+			link = "/messenger?conversation=lac"
+		}
+		key := fmt.Sprintf("att-%s:%s:%s", d.Kind, d.UserID, date)
+		_ = s.notify.Notify(ctx, d.TenantID, []string{d.UserID}, key, "attendance.reminder", title, body, "", map[string]any{"link": link})
 	}
 }
 

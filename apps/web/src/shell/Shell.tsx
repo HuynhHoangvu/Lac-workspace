@@ -1,6 +1,8 @@
+import { countOf, usePending } from "../lib/pending";
 import { Suspense, useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
+import { SLIDE } from "../components/motion";
 import { useWorkspaces } from "../lib/workspaces";
 import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useAuth, useLogout } from "../lib/auth";
@@ -29,21 +31,26 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconArrowRight,
+  IconChart,
+  IconSearch,
+  IconUsers,
 } from "../components/Icons";
 import { isAdminRole, useFeatures, useMyRole, type ProductKey } from "../lib/admin";
 import {
   useMarkAllNotificationsRead,
-  useMarkNotificationRead,
-  useNotifications,
   useUnreadNotifications,
 	useNotificationPreferences,
 	useUpdateNotificationPreferences,
   enablePushHere,
-  linkOf,
 } from "../lib/notifications";
 import { toast } from "sonner";
+import { MeetingAlert } from "./MeetingAlert";
 import { useChatSocket } from "../lib/chatSocket";
 import { useAutoClockIn } from "../lib/autoClock";
+import { useMe } from "../lib/crm";
+import { dutyOf } from "../lib/crmLogic";
+import { Inbox } from "../components/Inbox";
+import { QuickFind } from "../components/QuickFind";
 import { CopilotBubble } from "../components/CopilotBubble";
 import { Drawer } from "../components/motion";
 import { PageSkeleton } from "../components/PageSkeleton";
@@ -60,9 +67,18 @@ const mobileTabs: NavItem[] = [
   { to: "/approval", label: "Phê duyệt", icon: IconApproval, product: "approval" },
 ];
 
-// 7 Core daily apps shown in the desktop sidebar
+// People who sell reach their customers, and directors their decisions and figures, from the bottom bar.
+const salesItem: NavItem = { to: "/crm", label: "Khách", icon: IconUsers, product: "crm" };
+const dutyTabs: Record<"seller" | "lead" | "director", NavItem[]> = {
+  seller: [mobileTabs[0], salesItem, mobileTabs[1], { to: "/calendar", label: "Lịch", icon: IconCalendar, product: "calendar" }],
+  lead: [mobileTabs[0], salesItem, mobileTabs[1], { ...mobileTabs[4], label: "Duyệt" }],
+  director: [mobileTabs[0], { ...mobileTabs[4], label: "Duyệt" }, { to: "/crm/report", label: "Số liệu", icon: IconChart, product: "crm" }, mobileTabs[1]],
+};
+
+// Core daily apps shown in the desktop sidebar
 const coreDailyNav: NavItem[] = [
   { to: "/", label: "Bàn làm việc", icon: IconApps },
+  { ...salesItem, label: "Khách hàng" },
   { to: "/messenger", label: "Tin nhắn", icon: IconMessage, product: "chat" },
   { to: "/announcements", label: "Thông báo chung", icon: IconRadio },
   { to: "/attendance", label: "Chấm công", icon: IconClock, product: "attendance" },
@@ -78,6 +94,13 @@ type AppCategory = {
 
 // Five groups, by what people come to do (plan 5c).
 const extendedAppCategories: AppCategory[] = [
+  {
+    title: "Bán hàng",
+    items: [
+      { ...salesItem, label: "Khách hàng" },
+      { to: "/crm/report", label: "Số liệu bán hàng", icon: IconChart, product: "crm" },
+    ],
+  },
   {
     title: "Giao tiếp",
     items: [
@@ -126,21 +149,30 @@ const extendedAppCategories: AppCategory[] = [
 const adminNavItem: NavItem = { to: "/admin", label: "Trang quản trị", icon: IconShield };
 
 
+/** Unread messages on the Messenger entry. */
+function ChatCount({ n, className }: { n: number; className: string }) {
+  if (!n) return null;
+  return (
+    <span aria-label={`${n} tin chưa đọc`} className={`absolute z-20 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white ${className}`}>
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
+
 export function Shell() {
   const { me } = useAuth();
   const { data: workspaces } = useWorkspaces();
   const { id, set } = useActiveWorkspace();
   const logout = useLogout();
   const location = useLocation();
-	const navigate = useNavigate();
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showMobileMoreDrawer, setShowMobileMoreDrawer] = useState(false);
   const [showWorkspaceMenu, setShowWorkspaceMenu] = useState(false);
 	const [showNotifications, setShowNotifications] = useState(false);
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 	const { data: unread } = useUnreadNotifications();
-	const { data: notifications, isLoading: notificationsLoading } = useNotifications(showNotifications);
-	const markRead = useMarkNotificationRead();
+	const { rows: pending, messages: unreadMessages } = usePending();
+	const todo = (unread?.todo ?? 0) + countOf(pending);
 	const markAllRead = useMarkAllNotificationsRead();
 	const { data: notificationPreferences } = useNotificationPreferences(showNotifications);
 	const updateNotificationPreferences = useUpdateNotificationPreferences();
@@ -150,8 +182,12 @@ export function Shell() {
   const isAdmin = isAdminRole(useMyRole());
   const { data: features } = useFeatures();
   useAutoClockIn(!!features && features.products.attendance !== false);
-  const enabled = (item: NavItem) => !item.product || features?.products[item.product] !== false;
-  const visibleMobileTabs = mobileTabs.filter(enabled).slice(0, 5);
+  const { data: sales } = useMe();
+  // The CRM shows only to people with a role in it; an admin the owner shut out still finds its settings.
+  const enabled = (item: NavItem) =>
+    !item.product || (features?.products[item.product] !== false && (item.product !== "crm" || !!sales?.role));
+  const duty = dutyOf(sales);
+  const visibleMobileTabs = (duty ? dutyTabs[duty] : mobileTabs).filter(enabled).slice(0, 5);
   const mobileTabPaths = new Set(visibleMobileTabs.map((item) => item.to));
   const inCategories = new Set(extendedAppCategories.flatMap((c) => c.items.map((i) => i.to)));
   const remainingCoreNav = coreDailyNav
@@ -181,6 +217,18 @@ export function Shell() {
 
   useEffect(startPreloading, []);
 
+  const [finding, setFinding] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setFinding((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // Close popup menus and mobile drawer on navigation
   useEffect(() => {
     setShowMoreMenu(false);
@@ -206,7 +254,7 @@ export function Shell() {
     <div className="flex h-[100dvh] w-full flex-col overflow-x-clip bg-slate-50 font-sans text-slate-800 antialiased select-none md:select-auto">
       {/* Top Header - Compact mobile-first with safe-area top */}
       <header className="safe-top shrink-0 border-b border-slate-200 bg-white">
-        <div className="flex h-14 items-center justify-between gap-2 px-2 sm:px-3 md:h-12 md:px-4">
+        <div className="flex h-12 items-center justify-between gap-2 px-2 sm:px-3 md:h-12 md:px-4">
           <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2.5">
             <NavLink
               to="/"
@@ -222,7 +270,7 @@ export function Shell() {
                 type="button"
                 onClick={() => setShowWorkspaceMenu((prev) => !prev)}
                 disabled={!workspaces?.length}
-                className={`flex min-h-[44px] max-w-[140px] items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors sm:max-w-[200px] md:min-h-0 md:h-8 md:px-2 ${
+                className={`flex min-h-[44px] w-full max-w-[140px] items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors max-md:border-transparent max-md:bg-transparent max-md:px-1 max-md:text-sm max-md:font-semibold sm:max-w-[200px] md:min-h-0 md:h-8 md:px-2 ${
                   showWorkspaceMenu
                     ? "border-slate-400 bg-slate-100 text-slate-900"
                     : "border-slate-200 bg-slate-50/60 text-slate-700 hover:bg-slate-100"
@@ -274,15 +322,26 @@ export function Shell() {
           <div className="relative flex shrink-0 items-center gap-0.5 sm:gap-1">
             <button
               type="button"
+              onClick={() => setFinding(true)}
+              aria-label="Tìm nhanh"
+              className="flex h-11 w-11 items-center justify-center gap-2 rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 md:h-8 md:w-8 lg:w-64 lg:justify-start lg:border lg:border-slate-200 lg:bg-slate-50 lg:px-2.5"
+            >
+              <IconSearch className="h-5 w-5 lg:h-4 lg:w-4" />
+              <span className="hidden flex-1 text-left text-xs lg:block">Tìm khách, trang</span>
+              <kbd className="hidden rounded border border-slate-200 bg-white px-1.5 text-[11px] font-medium lg:block">Ctrl K</kbd>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowNotifications((value) => !value)}
               className="relative flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 md:h-8 md:w-8"
               title="Thông báo"
-              aria-label="Thông báo"
+              aria-label={todo ? `Thông báo, ${todo} việc cần xử lý` : "Thông báo"}
             >
               <IconBell className="h-5 w-5" />
-              {(unread?.count ?? 0) > 0 && (
-                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold text-white md:right-0 md:top-0">
-                  {Math.min(unread?.count ?? 0, 99)}
+              {!todo && !!unread?.fyi && <span aria-hidden className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-slate-400 md:right-1 md:top-1" />}
+              {todo > 0 && (
+                <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white md:right-0 md:top-0">
+                  {Math.min(todo, 99)}
                 </span>
               )}
             </button>
@@ -363,29 +422,7 @@ export function Shell() {
                       </label>
                     </div>
                   )}
-                  <div className="overflow-y-auto">
-                    {notificationsLoading && <p className="p-4 text-xs text-slate-400">Đang tải…</p>}
-                    {!notificationsLoading && notifications?.length === 0 && <p className="p-6 text-center text-xs text-slate-400">Chưa có thông báo</p>}
-                    {notifications?.map((notification) => (
-                      <button
-                        type="button"
-                        key={notification.id}
-                        className={`block min-h-[44px] w-full border-b border-slate-50 px-3 py-2.5 text-left hover:bg-slate-50 md:min-h-0 ${notification.read_at ? "bg-white" : "bg-blue-50/50"}`}
-                        onClick={() => {
-                          if (!notification.read_at) markRead.mutate(notification.id);
-                          const link = linkOf(notification);
-                          if (link) {
-                            navigate(link);
-                            setShowNotifications(false);
-                          }
-                        }}
-                      >
-                        <p className="text-xs font-semibold text-slate-800">{notification.title}</p>
-                        <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">{notification.body || "Có hoạt động mới"}</p>
-                        <time className="mt-1 block text-[10px] text-slate-400">{new Date(notification.created_at).toLocaleString("vi-VN")}</time>
-                      </button>
-                    ))}
-                  </div>
+                  <Inbox onOpen={() => setShowNotifications(false)} />
                 </motion.div>
               )}
             </AnimatePresence>
@@ -433,11 +470,12 @@ export function Shell() {
                         {isActive && (
                           <motion.span
                             layoutId="desktop-nav-pill"
-                            transition={{ type: "spring", stiffness: 450, damping: 35 }}
+                            transition={SLIDE}
                             className="absolute inset-0 rounded-xl bg-slate-900 shadow-sm"
                           />
                         )}
                         <Icon className="relative z-10 h-5 w-5 shrink-0" />
+                        {item.to === "/messenger" && <ChatCount n={unreadMessages} className={isSidebarExpanded ? "right-3" : "right-0.5 top-0.5"} />}
                         {isSidebarExpanded && (
                           <span className="relative z-10 truncate text-xs tracking-tight">{item.label}</span>
                         )}
@@ -513,7 +551,7 @@ export function Shell() {
                     </NavLink>
                   </div>
 
-                  {extendedAppCategories.map((cat) => (
+                  {extendedAppCategories.filter((cat) => cat.items.some(enabled)).map((cat) => (
                     <div key={cat.title} className="space-y-1">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         {cat.title}
@@ -583,6 +621,7 @@ export function Shell() {
             <Outlet />
           </Suspense>
         </main>
+        <MeetingAlert />
       </div>
 
       {/* Mobile Bottom Navigation Bar — up to 5 primary tabs + "Thêm" drawer trigger */}
@@ -610,11 +649,12 @@ export function Shell() {
                   {isActive && !showMobileMoreDrawer && (
                     <motion.span
                       layoutId="mobile-tab-indicator"
-                      transition={{ type: "spring", stiffness: 450, damping: 35 }}
+                      transition={SLIDE}
                       className="absolute top-0 h-0.5 w-8 rounded-full bg-black"
                     />
                   )}
                   <Icon className="h-5 w-5 shrink-0 stroke-[1.8]" />
+                  {item.to === "/messenger" && <ChatCount n={unreadMessages} className="left-1/2 top-1.5 ml-1" />}
                   <span className="mt-0.5 max-w-full truncate text-[10px] leading-tight tracking-tight">
                     {item.label}
                   </span>
@@ -639,7 +679,7 @@ export function Shell() {
             {(showMobileMoreDrawer || isMoreRouteActive) && (
               <motion.span
                 layoutId="mobile-tab-indicator"
-                transition={{ type: "spring", stiffness: 450, damping: 35 }}
+                transition={SLIDE}
                 className="absolute top-0 h-0.5 w-8 rounded-full bg-black"
               />
             )}
@@ -761,7 +801,14 @@ export function Shell() {
       </Drawer>
 
       {/* Omniscient Floating AI Copilot Bubble with RBAC */}
-      <CopilotBubble />
+      <div className={location.pathname.startsWith("/crm") ? "hidden md:contents" : "contents"}>
+        <CopilotBubble />
+      </div>
+      <QuickFind
+        open={finding}
+        onClose={() => setFinding(false)}
+        pages={[...coreDailyNav, ...extendedAppCategories.flatMap((c) => c.items)].filter(enabled).concat(isAdmin ? [adminNavItem, { to: "/admin/apps/sales", label: "Thiết lập Bán hàng", icon: IconShield, product: undefined }] : [])}
+      />
     </div>
   );
 }

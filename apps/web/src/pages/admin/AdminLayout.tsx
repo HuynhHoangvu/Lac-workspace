@@ -2,6 +2,7 @@ import { Suspense, type ComponentType, type SVGProps } from "react";
 import { PageSkeleton } from "../../components/PageSkeleton";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
+import { SLIDE } from "../../components/motion";
 import { isAdminRole, useMyRole } from "../../lib/admin";
 import { useWorkspaces } from "../../lib/workspaces";
 import { useActiveWorkspace } from "../../lib/activeWorkspace";
@@ -45,6 +46,7 @@ export const adminNav: Group[] = [
     label: "Ứng dụng",
     icon: IconApps,
     items: [
+      { to: "/admin/apps/sales", label: "Bán hàng" },
       { to: "/admin/apps/integrations", label: "Nền tảng mở & MCP" },
       { to: "/admin/apps/automations", label: "Tự động hoá" },
       { to: "/admin/apps/attendance", label: "Chấm công" },
@@ -93,7 +95,7 @@ function NavList({ onMobile = false }: { onMobile?: boolean }) {
                       {!onMobile && isActive && (
                         <motion.span
                           layoutId="admin-nav-pill"
-                          transition={{ type: "spring", stiffness: 450, damping: 35 }}
+                          transition={SLIDE}
                           className="absolute inset-0 rounded-lg bg-slate-900"
                         />
                       )}

@@ -23,14 +23,15 @@ func (s *Service) EventHandler() events.Handler {
 	}
 }
 
-func (s *Service) List(ctx context.Context, before string, limit int) ([]Notification, error) {
+// List pages through the bell. box "do" keeps what waits for this person, "fyi" the rest, "" both.
+func (s *Service) List(ctx context.Context, box, before string, limit int) ([]Notification, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
-	return s.store.list(ctx, reqctx.TenantID(ctx), reqctx.UserID(ctx), before, limit)
+	return s.store.list(ctx, reqctx.TenantID(ctx), reqctx.UserID(ctx), box, before, limit)
 }
 
-func (s *Service) UnreadCount(ctx context.Context) (int, error) {
+func (s *Service) UnreadCount(ctx context.Context) (count, todo, fyi int, err error) {
 	return s.store.unreadCount(ctx, reqctx.TenantID(ctx), reqctx.UserID(ctx))
 }
 
@@ -71,6 +72,7 @@ type Note struct {
 	ResourceType string
 	ResourceID   string
 	Data         map[string]any
+	Quiet        bool // bell only, nothing on the phone
 }
 
 // Notify writes one inbox entry per recipient. Used by calendar (invites,
@@ -91,9 +93,13 @@ func (s *Service) Notify(ctx context.Context, n Note) error {
 	}
 	urgent, _ := n.Data["urgent"].(bool)
 	link, _ := n.Data["link"].(string)
+	approve := ""
+	if n.Type == "approval.requested" {
+		approve = n.ResourceID
+	}
 	out := make([]delivery, 0, len(fresh))
 	for _, uid := range fresh {
-		out = append(out, delivery{UserID: uid, Title: n.Title, Body: n.Body, Link: link, Tag: n.Key, Urgent: urgent})
+		out = append(out, delivery{UserID: uid, Title: n.Title, Body: n.Body, Link: link, Tag: n.Key, Urgent: urgent, Quiet: n.Quiet, Approve: approve})
 	}
 	s.deliver(ctx, n.TenantID, out)
 	return nil
@@ -114,6 +120,8 @@ func linkFor(n Note) string {
 		return "/attendance"
 	case n.ResourceType == "meegle_task" && n.ResourceID != "":
 		return "/meegle?task=" + n.ResourceID
+	case n.ResourceType == "crm_deal" && n.ResourceID != "":
+		return "/crm/deals/" + n.ResourceID
 	case n.ResourceType == "form_response":
 		return "/forms"
 	}

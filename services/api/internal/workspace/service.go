@@ -37,7 +37,12 @@ type Service struct {
 	audit  *audit.Recorder
 	web    string
 	policy InvitePolicy
+	// leaving may refuse a removal, for example because the person still looks after customers.
+	leaving func(ctx context.Context, userID string) error
 }
+
+// OnLeave registers the check run before someone is removed.
+func (s *Service) OnLeave(check func(ctx context.Context, userID string) error) { s.leaving = check }
 
 // MemberRole implements authz.MembershipResolver.
 func (s *Service) MemberRole(ctx context.Context, tenantID, userID string) (string, error) {
@@ -188,6 +193,11 @@ func (s *Service) RemoveMember(ctx context.Context, targetUserID string) error {
 	}
 	if err := s.guardLastOwner(ctx, tid, targetUserID); err != nil {
 		return err
+	}
+	if s.leaving != nil {
+		if err := s.leaving(ctx, targetUserID); err != nil {
+			return err
+		}
 	}
 	if err := s.store.removeMember(ctx, tid, targetUserID); err != nil {
 		return err

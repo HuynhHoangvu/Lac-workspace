@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/lark-platform/api/internal/attendance"
 )
 
 // Shifts, holidays and approved leave shape the monthly sheet.
@@ -106,6 +108,64 @@ func TestIntegrationAttendanceSheet(t *testing.T) {
 	// A head or HR may read someone's sheet; a colleague may not.
 	if resp, _ := a.do("GET", "/attendance/report?month=2025-03&user_id="+bobID, nil); resp.StatusCode != 200 {
 		t.Fatalf("admin reads bob's sheet: %d", resp.StatusCode)
+	}
+}
+
+type noteSpy map[string]string // key: user, value: title of the last reminder
+
+func (s noteSpy) Notify(_ context.Context, _ string, users []string, _, _, title, _, _ string, _ map[string]any) error {
+	for _, u := range users {
+		s[u] = title
+	}
+	return nil
+}
+
+// People are told to clock in around the start of their shift and out once it is over, never on
+// a day off.
+func TestIntegrationAttendanceReminders(t *testing.T) {
+	srv, spy, pool := setup(t)
+	a, _, ws, aliceID, bobID := seedWorkspace(t, srv, spy)
+	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+	monday := time.Date(2025, 3, 3, 0, 0, 0, 0, loc)
+	remind := func(at time.Time) noteSpy {
+		got := noteSpy{}
+		attendance.New(attendance.Deps{DB: pool, Notifier: got}).Remind(context.Background(), at)
+		return got
+	}
+	at := func(h, m int) time.Time { return monday.Add(time.Duration(h*60+m) * time.Minute) }
+	if n := remind(at(9, 0)); len(n) != 0 {
+		t.Fatalf("no shift, yet reminded: %v", n)
+	}
+	want(t, a, 201, "POST", "/attendance/shifts", map[string]any{"name": "Ca", "start_min": 480, "end_min": 1020, "weekdays": []int{1, 2, 3, 4, 5}})
+	if n := remind(at(7, 49)); len(n) != 0 {
+		t.Fatalf("too early: %v", n)
+	}
+	if n := remind(at(7, 50)); len(n) != 2 || n[bobID] != "Đến giờ vào ca" {
+		t.Fatalf("before the shift: %v", n)
+	}
+	clock := func(user, kind string, when time.Time) {
+		if _, err := pool.Exec(context.Background(), `INSERT INTO attendance_records (id, tenant_id, user_id, kind, at, lat, lng, accuracy_m, inside_zone, status)
+			VALUES ($1, $2, $3, $4, $5, 0, 0, 5, true, 'ok')`, "r-"+user+kind, ws, user, kind, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock(bobID, "in", at(8, 0))
+	if n := remind(at(9, 0)); len(n) != 1 || n[aliceID] == "" {
+		t.Fatalf("only alice is missing: %v", n)
+	}
+	if n := remind(at(17, 0)); len(n) != 1 || n[bobID] != "Bạn chưa ra ca" {
+		t.Fatalf("after the shift: %v", n)
+	}
+	clock(bobID, "out", at(17, 5))
+	if n := remind(at(17, 10)); len(n) != 0 {
+		t.Fatalf("everything is done: %v", n)
+	}
+	if n := remind(monday.AddDate(0, 0, -1).Add(9 * time.Hour)); len(n) != 0 {
+		t.Fatalf("Sunday: %v", n)
+	}
+	want(t, a, 201, "POST", "/attendance/holidays", map[string]any{"day": "2025-03-04", "name": "Lễ"})
+	if n := remind(at(33, 0)); len(n) != 0 {
+		t.Fatalf("holiday: %v", n)
 	}
 }
 

@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 
-export type Meeting = {
+/** The room this tab is in, so nothing calls people into a meeting they are already in. */
+export const openRoom: { id?: string } = {};
+
+/** Room rules set by a host. */
+export type MeetingRules = { listen_only: boolean; share_host_only: boolean; waiting_room: boolean; locked: boolean };
+
+export type Meeting = MeetingRules & {
   id: string;
   title: string;
   room_name: string;
@@ -12,6 +18,7 @@ export type Meeting = {
 };
 
 export type MeetingToken = {
+  waiting: boolean; // a host has to let me in first: ask again
   token: string;
   url: string;
   room_name: string;
@@ -39,8 +46,16 @@ export function useCreateMeeting(ws: string) {
 
 export type MeetingRoomInfo = Meeting & {
   is_host: boolean;
-  participants: { identity: string; name: string }[];
+  is_owner: boolean; // may name co-hosts
+  can_speak: boolean;
+  can_share: boolean;
+  hand: boolean;
+  participants: { identity: string; name: string; role: "" | "host" | "cohost"; can_speak: boolean; hand: boolean }[];
+  waiting: { identity: string; name: string }[]; // hosts only, like removed
+  removed: { identity: string; name: string }[];
 };
+
+export type HostAction = "mute" | "remove" | "end" | "admit" | "allow-speak" | "stop-speak" | "add-cohost" | "drop-cohost";
 
 // The waiting screen polls who is inside; the room itself has live events.
 export function useMeetingRoom(id: string | null) {
@@ -54,9 +69,30 @@ export function useMeetingRoom(id: string | null) {
 }
 
 export function useHostAction() {
+  const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, action, identity }: { id: string; action: "mute" | "remove" | "end"; identity?: string }) =>
+    mutationFn: ({ id, action, identity }: { id: string; action: HostAction; identity?: string }) =>
       api(`/meetings/${id}/${action}`, { method: "POST", body: identity ? JSON.stringify({ identity }) : undefined }),
+    onSettled: (_d, _e, v) => qc.invalidateQueries({ queryKey: ["meeting-room", v.id] }),
+  });
+}
+
+export const saveMeetingRules = (id: string, rules: Partial<MeetingRules>) =>
+  api(`/meetings/${id}/rules`, { method: "PATCH", body: JSON.stringify(rules) });
+
+export function useMeetingRules(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rules: Partial<MeetingRules>) => saveMeetingRules(id, rules),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["meeting-room", id] }),
+  });
+}
+
+export function useRaiseHand(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (up: boolean) => api(`/meetings/${id}/hand`, { method: "POST", body: JSON.stringify({ up }) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["meeting-room", id] }),
   });
 }
 

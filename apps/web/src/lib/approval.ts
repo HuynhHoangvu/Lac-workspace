@@ -136,6 +136,7 @@ export function useApprovalAction() {
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ["approval", ws, "requests"] });
       qc.invalidateQueries({ queryKey: ["approval", ws, "request", vars.id] });
+      qc.invalidateQueries({ queryKey: ["home"] });
     },
   });
 }

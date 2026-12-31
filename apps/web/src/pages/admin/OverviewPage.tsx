@@ -19,7 +19,7 @@ export function OverviewPage() {
   const s = data?.stats;
 
   return (
-    <div className="space-y-5">
+    <div className="enter space-y-5">
       <PageHeader title={ws?.name ?? "Tổng quan"} description="Tổng quan tổ chức và hoạt động 7 ngày gần nhất" />
       {error && <p className="text-sm text-red-600">{errMsg(error)}</p>}
       {isLoading && <SkeletonRows n={3} />}
@@ -42,7 +42,7 @@ export function OverviewPage() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_1.4fr]">
         <Section title="Lối tắt">
-          <div className="grid grid-cols-1 gap-2">
+          <div className="enter grid grid-cols-1 gap-2">
             {shortcuts.map((x) => (
               <Link key={x.to} to={x.to} className="touch-target-row block rounded-lg border border-slate-200 px-3 py-2.5 transition-colors motion-reduce:transition-none hover:bg-slate-50">
                 <div className="text-sm font-medium text-slate-800">{x.title}</div>
@@ -53,7 +53,7 @@ export function OverviewPage() {
         </Section>
         <Section title="Hoạt động gần đây" actions={<Link to="/admin/audit" className="inline-flex min-h-[44px] items-center text-xs font-medium text-slate-600 hover:text-slate-900 md:min-h-0">Xem tất cả</Link>}>
           {data?.recent_audit.length === 0 && <p className="text-xs text-slate-400">Chưa có sự kiện.</p>}
-          <ul className="divide-y divide-slate-100">
+          <ul className="enter divide-y divide-slate-100">
             {data?.recent_audit.map((e) => (
               <li key={e.id} className="flex flex-col gap-1 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                 <div className="min-w-0">

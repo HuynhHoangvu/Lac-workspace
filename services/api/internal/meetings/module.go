@@ -2,6 +2,7 @@
 package meetings
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -14,18 +15,19 @@ import (
 
 type Deps struct {
 	DB               *pgxpool.Pool
-	WorkspaceMembers WorkspaceMembers
 	LiveKitURL       string // public ws(s):// URL handed to clients (VITE_LIVEKIT_URL / LIVEKIT_PUBLIC_URL)
 	LiveKitAPIURL    string // http(s):// URL the server calls for host controls (LIVEKIT_URL); defaults to LiveKitURL
 	LiveKitAPIKey    string
 	LiveKitAPISecret string
 	TokenTTL         time.Duration
+	// Live refreshes the open screens of these people (optional).
+	Live func(ctx context.Context, tenantID string, userIDs []string, topic string)
 }
 
 func New(d Deps) *Service {
 	return &Service{
 		store:      &store{db: d.DB},
-		wsm:        d.WorkspaceMembers,
+		live:       d.Live,
 		liveKitURL: d.LiveKitURL,
 		apiURL:     apiURL(d.LiveKitAPIURL, d.LiveKitURL),
 		apiKey:     d.LiveKitAPIKey,

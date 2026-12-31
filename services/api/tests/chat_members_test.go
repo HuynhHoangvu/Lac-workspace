@@ -20,6 +20,12 @@ func TestIntegrationChannelMembersSearchMentions(t *testing.T) {
 		return nil
 	}
 
+	// Channels take an admin or a head until the workspace opens them; groups are for everyone.
+	want(t, b, 403, "POST", "/conversations", map[string]any{"type": "CHANNEL", "title": "#cua-bob"})
+	want(t, b, 201, "POST", "/conversations", map[string]any{"type": "GROUP", "title": "Ăn trưa"})
+	want(t, a, 200, "PATCH", "/admin/settings/security", map[string]any{"guest_allowed": true, "invite_domains": []string{}, "members_can_create_channels": true})
+	want(t, b, 201, "POST", "/conversations", map[string]any{"type": "CHANNEL", "title": "#cua-bob"})
+
 	_, body := a.do("POST", "/conversations", map[string]any{"type": "CHANNEL", "title": "#du-an"})
 	ch := dataMap(body)["id"].(string)
 	send := func(c *client, text string, extra map[string]any) (int, string) {

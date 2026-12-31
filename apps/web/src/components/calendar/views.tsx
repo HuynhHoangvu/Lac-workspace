@@ -1,7 +1,8 @@
 // Calendar views: time grid (day/week), month grid and agenda list.
 
-import { IconPlus } from "../Icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { IconMeetings, IconPlus } from "../Icons";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   WEEKDAYS_SHORT,
   addDays,
@@ -24,9 +25,21 @@ export type Block = {
   color?: string; // busy blocks: the colleague's hue
   who?: string; // busy blocks: colleague name (identity is never colour-only)
   onClick?: () => void;
+  join?: string; // video room of a meeting that is not over
 };
 
-const HOUR = 48; // px per hour in the time grid
+/** Straight into the video room, without opening the event first. */
+function JoinLink({ to, className = "" }: { to: string; className?: string }) {
+  return (
+    <Link
+      to={to}
+      onClick={(e) => e.stopPropagation()}
+      className={`press inline-flex shrink-0 items-center justify-center gap-1 rounded-md bg-slate-900 px-2.5 text-xs font-semibold text-white ring-1 ring-white/40 hover:bg-black ${className}`}
+    >
+      <IconMeetings className="h-3.5 w-3.5" /> Vào họp
+    </Link>
+  );
+}
 
 function blockStyle(b: Block): { className: string; style?: React.CSSProperties } {
   switch (b.kind) {
@@ -72,7 +85,7 @@ function Chip({ b, compact = false }: { b: Block; compact?: boolean }) {
 type Placed = { b: Block; top: number; height: number; col: number; cols: number };
 
 /** Lays out one day's timed blocks into side-by-side columns where they overlap. */
-function layoutDay(blocks: Block[], day: Date): Placed[] {
+function layoutDay(blocks: Block[], day: Date, HOUR: number): Placed[] {
   const dayStart = startOfDay(day).getTime();
   const dayEnd = dayStart + 24 * 3600e3;
   const items = blocks
@@ -107,14 +120,20 @@ function layoutDay(blocks: Block[], day: Date): Placed[] {
 
 export function TimeGrid({ days, blocks, onSlot }: { days: Date[]; blocks: Block[]; onSlot: (at: Date) => void }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const single = days.length === 1;
+  const HOUR = single ? 72 : 48; // px per hour: one day alone has room for its details
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(t);
   }, []);
   useEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 7 * HOUR - 8;
-  }, []);
+    // Today opens a little before now, any other day at the start of work.
+    const t = new Date();
+    const from = single && sameDay(days[0], t) ? Math.max(0, t.getHours() - 1) : 7;
+    if (scroller.current) scroller.current.scrollTop = from * HOUR - 8;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when another day or layout opens
+  }, [single && days[0].getTime()]);
 
   const allDay = blocks.filter((b) => b.allDay);
   const timed = blocks.filter((b) => !b.allDay);
@@ -124,11 +143,11 @@ export function TimeGrid({ days, blocks, onSlot }: { days: Date[]; blocks: Block
     <div className="flex h-full min-h-0 flex-col overflow-x-auto">
       <div className="flex h-full min-h-0 w-full flex-col">
       <div className="grid shrink-0 border-b border-slate-200 bg-white" style={{ gridTemplateColumns: cols }}>
-        <div />
+        <div className={single ? "max-md:hidden" : ""} />
         {days.map((d) => {
           const today = sameDay(d, now);
           return (
-            <div key={d.toISOString()} className="border-l border-slate-100 py-1.5 text-center">
+            <div key={d.toISOString()} className={`border-l border-slate-100 py-1.5 text-center ${single ? "max-md:hidden" : ""}`}>
               <div className={`text-[11px] ${today ? "font-semibold text-slate-900" : "text-slate-500"}`}>{WEEKDAYS_SHORT[d.getDay()]}</div>
               <div
                 className={`mx-auto mt-0.5 flex h-7 w-7 items-center justify-center rounded-full text-sm ${
@@ -140,8 +159,8 @@ export function TimeGrid({ days, blocks, onSlot }: { days: Date[]; blocks: Block
             </div>
           );
         })}
-        <div className="py-1 pr-1 text-right text-[10px] leading-5 text-slate-400">Cả ngày</div>
-        {days.map((d) => (
+        {(!single || allDay.length > 0) && <div className="py-1 pr-1 text-right text-[10px] leading-5 text-slate-400">Cả ngày</div>}
+        {(!single || allDay.length > 0) && days.map((d) => (
           <div key={d.toISOString()} className="space-y-0.5 border-l border-slate-100 p-0.5">
             {allDay.filter((b) => overlapsDay(b.start, b.end, d)).map((b) => (
               <Chip key={b.key} b={b} compact />
@@ -174,11 +193,13 @@ export function TimeGrid({ days, blocks, onSlot }: { days: Date[]; blocks: Block
               {Array.from({ length: 24 }, (_, h) => (
                 <div key={h} className="absolute inset-x-0 border-t border-slate-100" style={{ top: h * HOUR }} />
               ))}
-              {layoutDay(timed.filter((b) => overlapsDay(b.start, b.end, d)), d).map((p) => {
+              {layoutDay(timed.filter((b) => overlapsDay(b.start, b.end, d)), d, HOUR).map((p) => {
                 const s = blockStyle(p.b);
+                // Side by side on a phone there is no room for it: the event itself still has the button.
+                const join = single && p.cols <= 3 && p.height >= 34 ? p.b.join : undefined;
                 return (
+                  <Fragment key={p.b.key}>
                   <button
-                    key={p.b.key}
                     type="button"
                     disabled={!p.b.onClick}
                     onClick={(e) => {
@@ -186,7 +207,7 @@ export function TimeGrid({ days, blocks, onSlot }: { days: Date[]; blocks: Block
                       p.b.onClick?.();
                     }}
                     title={p.b.who ? `${p.b.who}: ${p.b.title}` : p.b.title}
-                    className={`absolute overflow-hidden rounded-md px-1.5 py-0.5 text-left text-[11px] leading-tight disabled:cursor-default ${s.className}`}
+                    className={`absolute overflow-hidden rounded-md text-left leading-tight disabled:cursor-default ${single && p.height >= 34 ? "px-2.5 py-1 text-[13px]" : "px-1.5 py-0.5 text-[11px]"} ${join ? (p.cols > 1 ? "md:pr-28" : "pr-28") : ""} ${s.className}`}
                     style={{
                       ...s.style,
                       top: p.top + 1,
@@ -199,8 +220,14 @@ export function TimeGrid({ days, blocks, onSlot }: { days: Date[]; blocks: Block
                       {p.b.who && <span className="font-semibold">{p.b.who}: </span>}
                       {p.b.title}
                     </div>
-                    {p.height >= 34 && <div className="truncate opacity-80">{fmtTime(p.b.start)} – {fmtTime(p.b.end)}</div>}
+                    {p.height >= (single ? 44 : 34) && <div className="truncate opacity-80">{fmtTime(p.b.start)} – {fmtTime(p.b.end)}</div>}
                   </button>
+                  {join && (
+                    <span className={`absolute z-20 items-center ${p.cols > 1 ? "hidden md:flex" : "flex"}`} style={{ top: p.top + 1, height: Math.min(p.height - 2, 52), right: `calc(${100 - ((p.col + 1) / p.cols) * 100}% + 8px)` }}>
+                      <JoinLink to={join} className="h-8" />
+                    </span>
+                  )}
+                  </Fragment>
                 );
               })}
               {sameDay(d, now) && (
@@ -318,12 +345,12 @@ export function Agenda({ from, days, blocks, onSlot }: { from: Date; days: numbe
                 {items.map((b) => {
                   const s = blockStyle(b);
                   return (
-                    <li key={b.key}>
+                    <li key={b.key} className="flex items-center gap-2">
                       <button
                         type="button"
                         disabled={!b.onClick}
                         onClick={b.onClick}
-                        className={`touch-target-row flex w-full flex-col gap-1 rounded-lg px-3 py-2 text-left disabled:cursor-default sm:flex-row sm:items-start sm:gap-3 md:min-h-0 ${s.className}`}
+                        className={`touch-target-row flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-3 py-1.5 text-left disabled:cursor-default sm:flex-row sm:items-start sm:gap-3 md:min-h-0 ${s.className}`}
                         style={s.style}
                       >
                         <span className="shrink-0 text-[11px] opacity-80 sm:w-24">
@@ -334,6 +361,7 @@ export function Agenda({ from, days, blocks, onSlot }: { from: Date; days: numbe
                           {b.title}
                         </span>
                       </button>
+                      {b.join && <JoinLink to={b.join} className="h-10 md:h-8" />}
                     </li>
                   );
                 })}

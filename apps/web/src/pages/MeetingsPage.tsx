@@ -16,16 +16,17 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useAuth } from "../lib/auth";
 import { useOccurrences, type Occurrence } from "../lib/calendar";
-import { useHostAction, useMeetingRoom, useMeetingToken } from "../lib/meetings";
+import { useHostAction, useMeetingRoom, useMeetingRules, useMeetingToken, useRaiseHand, openRoom, type HostAction, type MeetingToken } from "../lib/meetings";
+import { HostPanel } from "../components/meetings/HostPanel";
 import { useMembers } from "../lib/workspaceAdmin";
 import { EventForm } from "../components/calendar/EventModals";
 import { addDays, fmtDayLong, fmtTime, sameDay, startOfDay } from "../components/calendar/dates";
-import { useToast } from "../components/motion";
 import { errMsg } from "../components/admin/ui";
-import { IconMeetings, IconPlus, IconMic, IconMicOff, IconVideoOff, IconScreenShare, IconLogout } from "../components/Icons";
+import { IconHand, IconUsers, IconMeetings, IconPlus, IconMic, IconMicOff, IconVideoOff, IconScreenShare, IconLogout } from "../components/Icons";
+import { toast } from "sonner";
 
 type Active = { id: string; title: string };
-type Join = { mic: boolean; cam: boolean };
+type Join = { mic: boolean; cam: boolean; tok: MeetingToken };
 
 const pill = (on: boolean) =>
   `touch-target-row inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium md:min-h-0 ${
@@ -35,53 +36,43 @@ const pill = (on: boolean) =>
 function ParticipantTile({
   participant,
   isLocal,
-  host,
+  hand,
 }: {
   participant: Participant;
   isLocal: boolean;
-  host?: { mute: () => void; remove: () => void };
+  hand?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const [shows, setShows] = useState<"" | "camera" | "screen">("");
 
   useEffect(() => {
     const attachAll = () => {
       const pubs = Array.from(participant.trackPublications.values()) as (LocalTrackPublication | RemoteTrackPublication)[];
-      const videoPub = pubs.find((p) => p.kind === Track.Kind.Video && p.track);
+      // A shared screen matters more than the face of the one sharing it.
+      const live = (source: Track.Source) => pubs.find((p) => p.source === source && p.track && !p.isMuted);
+      const screen = live(Track.Source.ScreenShare);
+      const videoPub = screen ?? live(Track.Source.Camera);
       const audioPub = pubs.find((p) => p.kind === Track.Kind.Audio && p.track);
       if (videoPub?.track && videoRef.current) videoPub.track.attach(videoRef.current);
+      setShows(screen ? "screen" : videoPub ? "camera" : "");
       if (!isLocal && audioPub?.track && audioRef.current) audioPub.track.attach(audioRef.current);
     };
     attachAll();
-    participant.on("trackSubscribed", attachAll);
-    participant.on("trackMuted", attachAll);
-    participant.on("trackUnmuted", attachAll);
-    participant.on("localTrackPublished", attachAll);
-    return () => {
-      participant.off("trackSubscribed", attachAll);
-      participant.off("trackMuted", attachAll);
-      participant.off("trackUnmuted", attachAll);
-      participant.off("localTrackPublished", attachAll);
-    };
+    const events = ["trackSubscribed", "trackUnsubscribed", "trackMuted", "trackUnmuted", "localTrackPublished", "localTrackUnpublished"] as const;
+    events.forEach((e) => participant.on(e, attachAll));
+    return () => events.forEach((e) => void participant.off(e, attachAll));
   }, [participant, isLocal]);
 
   return (
     <div className={`relative aspect-video overflow-hidden rounded-lg bg-gray-900 ${participant.isSpeaking ? "ring-2 ring-emerald-400" : ""}`}>
-      <video ref={videoRef} autoPlay playsInline muted={isLocal} className="h-full w-full object-cover" />
+      <video ref={videoRef} autoPlay playsInline muted={isLocal} className={`h-full w-full ${shows === "screen" ? "object-contain" : "object-cover"} ${shows ? "" : "invisible"}`} />
+      {!shows && <span className="absolute inset-0 flex items-center justify-center text-3xl font-light text-gray-400">{(participant.name || "?").split(" · ")[0].split(" ").pop()?.[0]}</span>}
+      {hand && <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-1 text-xs font-semibold text-black"><IconHand className="h-3.5 w-3.5" /> Giơ tay</span>}
       {!isLocal && <audio ref={audioRef} autoPlay />}
       <div className="absolute bottom-1 left-2 max-w-[70%] truncate rounded bg-black/50 px-2 py-0.5 text-xs text-white">
         {participant.name || participant.identity} {isLocal ? "(bạn)" : ""}
       </div>
-      {host && (
-        <div className="absolute right-1 top-1 flex gap-1">
-          <button type="button" onClick={host.mute} className="touch-target-row rounded bg-black/60 px-2 text-xs text-white md:min-h-0 md:py-1">
-            Tắt mic
-          </button>
-          <button type="button" onClick={host.remove} className="touch-target-row rounded bg-black/60 px-2 text-xs text-white md:min-h-0 md:py-1">
-            Mời ra
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -117,10 +108,30 @@ function Lobby({ meeting, onJoin, onBack }: { meeting: Active; onJoin: (j: Join)
     stream?.getAudioTracks().forEach((t) => (t.enabled = mic));
   }, [stream, cam, mic]);
 
-  const join = () => {
-    stream?.getTracks().forEach((t) => t.stop()); // the room opens its own tracks
-    onJoin({ mic, cam });
-  };
+  const { mutate: askToken, isPending } = useMeetingToken();
+  const [waiting, setWaiting] = useState(false);
+  const [refused, setRefused] = useState("");
+  const ask = () =>
+    askToken(meeting.id, {
+      onSuccess: (tok) => {
+        if (tok.waiting) return setWaiting(true);
+        stream?.getTracks().forEach((t) => t.stop()); // the room opens its own tracks
+        onJoin({ mic, cam, tok });
+      },
+      onError: (e) => {
+        setWaiting(false);
+        setRefused(errMsg(e));
+      },
+    });
+  // Knocking goes on while the screen is open: that is also how the host sees I am still here.
+  const knock = useRef(ask);
+  knock.current = ask;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => knock.current(), 3000);
+    return () => clearInterval(t);
+  }, [waiting]);
+  const listening = info.data?.can_speak === false;
   const inside = info.data?.participants ?? [];
 
   if (info.error) {
@@ -145,7 +156,8 @@ function Lobby({ meeting, onJoin, onBack }: { meeting: Active; onJoin: (j: Join)
           </p>
         )}
       </div>
-      <div className="flex flex-wrap justify-center gap-2">
+      {listening && <p className="text-center text-sm text-gray-600">Cuộc họp chỉ nghe. Vào phòng rồi giơ tay khi muốn nói.</p>}
+      <div className={`flex flex-wrap justify-center gap-2 ${listening ? "hidden" : ""}`}>
         <button type="button" aria-pressed={mic} onClick={() => setMic(!mic)} className={pill(mic)}>
           {mic ? <IconMic className="h-4 w-4" /> : <IconMicOff className="h-4 w-4" />}
           {mic ? "Mic bật" : "Mic tắt"}
@@ -162,9 +174,11 @@ function Lobby({ meeting, onJoin, onBack }: { meeting: Active; onJoin: (j: Join)
             ? "Chưa có ai trong phòng."
             : `Đang trong phòng: ${inside.map((p) => p.name || p.identity).join(", ")}`}
       </p>
+      {refused && <p role="alert" className="text-center text-sm font-medium text-red-600">{refused}</p>}
+      {waiting && <p role="status" className="text-center text-sm font-medium text-gray-900">{inside.some((p) => p.role) ? "Đang chờ chủ trì cho bạn vào." : "Chủ trì chưa vào phòng. Bạn cứ để màn hình này mở."}</p>}
       <div className="flex flex-col gap-2 sm:flex-row-reverse">
-        <button type="button" onClick={join} className="touch-target-row flex-1 rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-black md:min-h-0">
-          Vào họp
+        <button type="button" disabled={waiting || isPending} onClick={() => { setRefused(""); ask(); }} className="disabled:opacity-60 touch-target-row flex-1 rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-black md:min-h-0">
+          {waiting ? "Đang chờ…" : info.data?.waiting_room && !info.data.is_host ? "Xin vào họp" : "Vào họp"}
         </button>
         <button type="button" onClick={onBack} className="touch-target-row flex-1 rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 md:min-h-0">
           Quay lại
@@ -174,11 +188,20 @@ function Lobby({ meeting, onJoin, onBack }: { meeting: Active; onJoin: (j: Join)
   );
 }
 
+const SCREEN_SHARE = 3; // TrackSource.SCREEN_SHARE of the LiveKit protocol
+
+/** Tries twice: a camera or mic another tab or the waiting screen has just let go of may need a moment. */
+const openDevice = (start: () => Promise<unknown>) =>
+  start().catch(() => new Promise((done) => setTimeout(done, 800)).then(start));
+
 function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; onLeave: () => void }) {
-  const tokenMut = useMeetingToken();
+  const { me } = useAuth();
   const info = useMeetingRoom(meeting.id);
   const hostAct = useHostAction();
-  const toast = useToast();
+  const rules = useMeetingRules(meeting.id);
+  const raise = useRaiseHand(meeting.id);
+  const [panel, setPanel] = useState(false);
+  const [may, setMay] = useState({ speak: true, share: true });
   const [room, setRoom] = useState<Room | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [micOn, setMicOn] = useState(join.mic);
@@ -192,8 +215,7 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
     let activeRoom: Room | null = null;
     (async () => {
       try {
-        const tok = await tokenMut.mutateAsync(meeting.id);
-        if (cancelled) return;
+        const tok = join.tok;
         const r = new Room({ adaptiveStream: true, dynacast: true });
         activeRoom = r;
         const refresh = () => {
@@ -214,6 +236,28 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
         r.on(RoomEvent.TrackMuted, (pub, p) => {
           if (p instanceof LocalParticipant && pub.kind === Track.Kind.Audio) setMicOn(false);
         });
+        // The video server decides what I may send; the buttons follow it.
+        const rights = () => {
+          const p = r.localParticipant.permissions;
+          const speak = p?.canPublish !== false;
+          const src = p?.canPublishSources ?? [];
+          return { speak, share: speak && (!src.length || src.includes(SCREEN_SHARE)) };
+        };
+        r.on(RoomEvent.ParticipantPermissionsChanged, (_old, p) => {
+          if (cancelled || !(p instanceof LocalParticipant)) return;
+          const now = rights();
+          setMay((was) => {
+            if (!was.speak && now.speak) toast("Bạn được nói rồi", { id: "floor", description: "Bấm nút mic để bật." });
+            if (was.speak && !now.speak) toast("Cuộc họp đang ở chế độ chỉ nghe", { id: "floor" });
+            return now;
+          });
+        });
+        // Also when the host takes the floor back, or the browser's own "stop sharing" is used.
+        r.on(RoomEvent.LocalTrackUnpublished, (pub) => {
+          if (pub.source === Track.Source.Microphone) setMicOn(false);
+          if (pub.source === Track.Source.Camera) setCamOn(false);
+          if (pub.source === Track.Source.ScreenShare) setSharingScreen(false);
+        });
         r.on(RoomEvent.Disconnected, (reason) => {
           if (cancelled) return;
           if (reason === DisconnectReason.ROOM_DELETED) toast.info("Người chủ trì đã kết thúc cuộc họp");
@@ -221,18 +265,21 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
           if (reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.PARTICIPANT_REMOVED) onLeave();
         });
         await r.connect(tok.url, tok.token);
-        // The waiting screen has just let go of the devices, and some need a moment before they open again.
-        const open = (start: () => Promise<unknown>) =>
-          start().catch(() => new Promise((done) => setTimeout(done, 800)).then(start));
-        if (join.mic)
-          await open(() => r.localParticipant.setMicrophoneEnabled(true)).catch(() => {
+        const first = rights();
+        setMay(first);
+        if (!first.speak) {
+          setMicOn(false);
+          setCamOn(false);
+        }
+        if (join.mic && first.speak)
+          await openDevice(() => r.localParticipant.setMicrophoneEnabled(true)).catch(() => {
             setMicOn(false);
-            toast.error("Không mở được mic", "Bấm nút mic để thử lại.");
+            toast.error("Không mở được mic", { description: "Bấm nút mic để thử lại." });
           });
-        if (join.cam)
-          await open(() => r.localParticipant.setCameraEnabled(true)).catch(() => {
+        if (join.cam && first.speak)
+          await openDevice(() => r.localParticipant.setCameraEnabled(true)).catch(() => {
             setCamOn(false);
-            toast.error("Không mở được camera", "Bấm nút camera để thử lại.");
+            toast.error("Không mở được camera", { description: "Bấm nút camera để thử lại." });
           });
         if (cancelled) {
           await r.disconnect();
@@ -253,14 +300,22 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
 
   const toggleMic = useCallback(async () => {
     if (!room) return;
-    await room.localParticipant.setMicrophoneEnabled(!micOn);
-    setMicOn(!micOn);
+    try {
+      await openDevice(() => room.localParticipant.setMicrophoneEnabled(!micOn));
+      setMicOn(!micOn);
+    } catch {
+      toast.error("Không mở được mic", { description: "Bấm nút mic để thử lại." });
+    }
   }, [room, micOn]);
 
   const toggleCam = useCallback(async () => {
     if (!room) return;
-    await room.localParticipant.setCameraEnabled(!camOn);
-    setCamOn(!camOn);
+    try {
+      await openDevice(() => room.localParticipant.setCameraEnabled(!camOn));
+      setCamOn(!camOn);
+    } catch {
+      toast.error("Không mở được camera", { description: "Bấm nút camera để thử lại." });
+    }
   }, [room, camOn]);
 
   const toggleScreenShare = useCallback(async () => {
@@ -278,11 +333,34 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
     onLeave();
   }, [room, onLeave]);
 
-  const act = (action: "mute" | "remove" | "end", identity?: string, done?: string) =>
+  const act = (action: HostAction, identity?: string, done?: string) =>
     hostAct.mutate(
       { id: meeting.id, action, identity },
       { onSuccess: () => done && toast.success(done), onError: (e) => toast.error(errMsg(e)) },
     );
+
+  // A host hears about each knock and each raised hand once, with the answer on the note itself.
+  const seen = useRef(new Set<string>());
+  const actRef = useRef(act);
+  actRef.current = act;
+  useEffect(() => {
+    if (!info.data?.is_host) return;
+    const now = new Map<string, () => void>();
+    for (const p of info.data.waiting)
+      now.set(`wait-${p.identity}`, () => toast(`${p.name.split(" · ")[0]} đang chờ vào`, { id: `wait-${p.identity}`, duration: 20_000, action: { label: "Cho vào", onClick: () => actRef.current("admit", p.identity) } }));
+    for (const p of info.data.participants)
+      if (p.hand) now.set(`hand-${p.identity}`, () => toast(`${p.name.split(" · ")[0]} giơ tay`, { id: `hand-${p.identity}`, duration: 20_000, action: { label: "Cho nói", onClick: () => actRef.current("allow-speak", p.identity) } }));
+    now.forEach((show, id) => !seen.current.has(id) && show());
+    seen.current.forEach((id) => !now.has(id) && toast.dismiss(id));
+    seen.current = new Set(now.keys());
+  }, [info.data]);
+  useEffect(() => () => seen.current.forEach((id) => toast.dismiss(id)), []);
+  useEffect(() => {
+    openRoom.id = meeting.id;
+    toast.dismiss(`/meetings?room=${meeting.id}`);
+    return () => void delete openRoom.id;
+  }, [meeting.id]);
+  const calls = (info.data?.waiting.length ?? 0) + (info.data?.participants.filter((p) => p.hand).length ?? 0);
 
   if (error) {
     return (
@@ -296,10 +374,17 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
   }
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto p-4 safe-bottom-nav">
+    <div className="enter flex h-full flex-col gap-4 overflow-y-auto p-4 safe-bottom-nav">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="min-w-0 truncate text-lg font-semibold">{info.data?.title ?? meeting.title}</h2>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {isHost && (
+            <button type="button" aria-expanded={panel} onClick={() => setPanel(!panel)} className="touch-target-row relative inline-flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-50 md:min-h-0">
+              <IconUsers className="h-4 w-4" />
+              Quản lý
+              {calls > 0 && <span className="rounded-full bg-red-600 px-1.5 text-[11px] font-semibold tabular-nums text-white">{calls}</span>}
+            </button>
+          )}
           {isHost && (
             <button
               type="button"
@@ -307,7 +392,7 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
               disabled={hostAct.isPending}
               className="touch-target-row rounded-md border border-red-200 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 md:min-h-0"
             >
-              Kết thúc cho mọi người
+              Kết thúc<span className="hidden sm:inline"> cho mọi người</span>
             </button>
           )}
           <button
@@ -321,7 +406,8 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
         </div>
       </div>
 
-      <div className="grid flex-1 grid-cols-1 content-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="flex flex-1 items-start gap-4">
+      <div className={`grid min-w-0 flex-1 content-start gap-2 sm:grid-cols-2 sm:gap-3 ${participants.length > 2 ? "grid-cols-2" : "grid-cols-1"} ${panel ? "" : "lg:grid-cols-3"}`}>
         {participants.length === 0 && <p className="text-sm text-gray-500">Đang kết nối…</p>}
         {participants.map((p) => {
           const local = p instanceof LocalParticipant;
@@ -330,20 +416,31 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
               key={p.sid || p.identity}
               participant={p}
               isLocal={local}
-              host={
-                isHost && !local
-                  ? {
-                      mute: () => act("mute", p.identity, `Đã tắt mic ${p.name || ""}`),
-                      remove: () => act("remove", p.identity, `Đã mời ${p.name || ""} ra`),
-                    }
-                  : undefined
-              }
+              hand={info.data?.participants.some((x) => x.identity === p.identity && x.hand)}
             />
           );
         })}
       </div>
+      {isHost && panel && info.data && (
+        <HostPanel
+          info={info.data}
+          meId={me?.id}
+          busy={hostAct.isPending || rules.isPending}
+          act={act}
+          setRules={(v) => rules.mutate(v, { onError: (e) => toast.error(errMsg(e)) })}
+          onClose={() => setPanel(false)}
+        />
+      )}
+      </div>
 
       <div className="flex flex-wrap items-center justify-center gap-2 border-t border-gray-200 pt-3 sm:gap-3">
+        {!may.speak && (
+          <button type="button" aria-pressed={!!info.data?.hand} disabled={raise.isPending} onClick={() => raise.mutate(!info.data?.hand, { onError: (e) => toast.error(errMsg(e)) })} className={pill(!info.data?.hand)}>
+            <IconHand className="h-4 w-4" />
+            {info.data?.hand ? "Bỏ tay xuống" : "Giơ tay xin nói"}
+          </button>
+        )}
+        {may.speak && <>
         <button type="button" onClick={toggleMic} className={pill(micOn)}>
           {micOn ? <IconMic className="h-4 w-4" /> : <IconMicOff className="h-4 w-4" />}
           {micOn ? "Đang bật mic" : "Đã tắt mic"}
@@ -352,11 +449,12 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
           {camOn ? <IconMeetings className="h-4 w-4" /> : <IconVideoOff className="h-4 w-4" />}
           {camOn ? "Đang bật camera" : "Đã tắt camera"}
         </button>
+        </>}
         {/* Phones only watch a shared screen; sharing needs a desktop browser. */}
-        <button type="button" onClick={toggleScreenShare} className={`${pill(!sharingScreen)} hidden md:inline-flex`}>
+        {may.share && <button type="button" onClick={toggleScreenShare} className={`${pill(!sharingScreen)} max-md:hidden`}>
           <IconScreenShare className="h-4 w-4" />
           {sharingScreen ? "Dừng chia sẻ" : "Chia sẻ màn hình"}
-        </button>
+        </button>}
       </div>
     </div>
   );
@@ -410,6 +508,7 @@ export function MeetingsPage() {
   const roomParam = params.get("room");
   useEffect(() => {
     if (!roomParam) return;
+    if (roomParam !== openRoom.id) setJoined(null); // another room needs its own way in
     const o = occ.data?.find((x) => x.meeting_id === roomParam);
     setActive({ id: roomParam, title: o?.title ?? "Cuộc họp" });
     setParams({}, { replace: true });

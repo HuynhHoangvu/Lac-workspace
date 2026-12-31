@@ -10,7 +10,8 @@ import {
   useCopilotStatus,
 } from "../lib/copilot";
 import { IconCopilot, IconDocs, IconShield, IconSparkles } from "./Icons";
-import { EmptyState, ListSkeleton, useToast } from "./motion";
+import { EmptyState, ListSkeleton } from "./motion";
+import { toast } from "sonner";
 
 const QUICK_PROMPTS = [
   "Tóm tắt tài liệu mới nhất",
@@ -62,7 +63,6 @@ export function CopilotBubble() {
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState("");
   const chatBottomRef = useRef<HTMLDivElement>(null);
-  const toast = useToast();
   const { pathname } = useLocation();
 
   const { me } = useAuth();
@@ -118,7 +118,7 @@ export function CopilotBubble() {
               onClick={() => setIsOpen(true)}
               title="Trợ lý AI Lạc"
               aria-label="Mở Trợ lý AI Lạc"
-              className="touch-target group relative flex h-12 w-12 cursor-pointer items-center justify-center rounded-full border border-slate-700/70 bg-black text-white shadow-2xl transition-all duration-300 hover:scale-110 hover:shadow-slate-950/50 active:scale-95 motion-reduce:transition-none sm:h-13 sm:w-13"
+              className="touch-target group relative flex h-10 w-10 sm:h-12 sm:w-12 cursor-pointer items-center justify-center rounded-full border border-slate-700/70 bg-black text-white shadow-2xl transition-all duration-300 hover:scale-110 hover:shadow-slate-950/50 active:scale-95 motion-reduce:transition-none sm:h-13 sm:w-13"
             >
               <IconCopilot className="h-6 w-6" />
 

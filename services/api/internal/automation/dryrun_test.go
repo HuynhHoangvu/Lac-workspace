@@ -26,3 +26,16 @@ func TestDryRun(t *testing.T) {
 		t.Fatalf("unknown action should fail: %+v", r)
 	}
 }
+
+func TestCompareNumbers(t *testing.T) {
+	for _, c := range []struct {
+		op   string
+		got  any
+		want bool
+	}{{"gt", int64(150000000), true}, {"gt", 100000000.0, false}, {"gt", "", false}, {"lt", 5.0, true}} {
+		cfg := []byte(`{"field":"event.value","op":"` + c.op + `","value":100000000}`)
+		if ok, detail := evalCondition(cfg, map[string]any{"event": map[string]any{"value": c.got}}); ok != c.want {
+			t.Errorf("%s: got %v", detail, ok)
+		}
+	}
+}

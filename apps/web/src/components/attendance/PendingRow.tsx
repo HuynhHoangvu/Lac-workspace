@@ -15,7 +15,7 @@ export function PendingRow({ r }: { r: AttendanceRecord }) {
   const act = (decision: "approve" | "reject") =>
     review.mutate({ id: r.id, decision }, { onSuccess: () => toast.success(decision === "approve" ? "Đã duyệt" : "Đã từ chối"), onError: (e) => toast.error(errMsg(e)) });
   return (
-    <li className="flex flex-col gap-3 py-3 sm:flex-row">
+    <div className="flex flex-col gap-3 py-3 sm:flex-row">
       {img ? (
         <a href={img} target="_blank" rel="noreferrer" className="h-20 w-20 shrink-0 overflow-hidden rounded-lg border border-slate-200">
           <img src={img} alt="Ảnh chấm công" className="h-full w-full object-cover" />
@@ -41,6 +41,6 @@ export function PendingRow({ r }: { r: AttendanceRecord }) {
           <Button variant="danger" disabled={review.isPending} onClick={() => act("reject")}>Từ chối</Button>
         </div>
       </div>
-    </li>
+    </div>
   );
 }

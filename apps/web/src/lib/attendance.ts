@@ -51,7 +51,7 @@ export type SheetDay = {
   note: string;
 };
 
-export type Today = { records: AttendanceRecord[]; zones: Zone[]; shift: Shift | null; auto_open: boolean };
+export type Today = { records: AttendanceRecord[]; zones: Zone[]; shift: Shift | null; auto_open: boolean; due?: "" | "in" | "out" };
 export type Report = {
   month: string;
   days_worked: number;
@@ -141,7 +141,10 @@ export function usePending(enabled = true) {
 
 function useInvalidate() {
   const qc = useQueryClient();
-  return () => qc.invalidateQueries({ queryKey: ["attendance"] });
+  return () => {
+    void qc.invalidateQueries({ queryKey: ["home"] });
+    return qc.invalidateQueries({ queryKey: ["attendance"] });
+  };
 }
 
 export function useClock() {

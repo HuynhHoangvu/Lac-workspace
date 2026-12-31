@@ -63,7 +63,7 @@ export function AdminDepartmentsPage() {
   const onErr = { onError: (e: unknown) => setErr(errMsg(e)), onSuccess: () => setErr(undefined) };
 
   return (
-    <div>
+    <div className="enter">
       {modal}
       {dialog}
       <PageHeader title="Phòng ban" description="Cây tổ chức. Đơn từ của nhân viên tự chuyển tới trưởng, phó phòng; phòng không có thì lên phòng cấp trên, cuối cùng là quản trị viên." />
@@ -100,7 +100,7 @@ export function AdminDepartmentsPage() {
       <div className="rounded-xl border border-slate-200 bg-white">
         {isLoading && <SkeletonRows />}
         {depts?.length === 0 && <EmptyState icon={<IconBuilding width={40} height={40} />} title="Chưa có phòng ban" hint="Tạo phòng ban đầu tiên bằng biểu mẫu phía trên." />}
-        <ul>
+        <ul className="enter">
           {ordered.map((d) => {
             const people = peopleIn(d.id);
             const expanded = open === d.id;

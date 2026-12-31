@@ -16,6 +16,7 @@ import { Attachment } from "../Attachment";
 import { uploadFile, type FileRecord } from "../../lib/files";
 import { confirmDialog } from "../confirm";
 import { IconCheck, IconEye, IconHeart, IconHelp, IconStar, IconThumbUp, IconChevronLeft, IconEdit, IconMeetings, IconPaperclip, IconSend, IconTrash, IconUsers, IconX } from "../Icons";
+import { DealLink } from "../crm/DealLink";
 import { MembersDialog } from "./MembersDialog";
 
 export type Person = { user_id: string; display_name: string };
@@ -34,6 +35,9 @@ const reactionOf = (k: string) => REACTIONS.find((r) => r.key === (LEGACY[k] ?? 
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit" });
 
+/** The deal a pasted link of this app points at. */
+const dealIn = (url: string) => (url.startsWith(`${window.location.origin}/crm/deals/`) ? /\/crm\/deals\/([\w-]+)$/.exec(url)?.[1] : undefined);
+
 /** Shows @names and links inside a message. */
 function MessageText({ text, names }: { text: string; names: string[] }) {
   const parts = useMemo(() => {
@@ -47,7 +51,7 @@ function MessageText({ text, names }: { text: string; names: string[] }) {
         i % 2 === 0 ? p : p.startsWith("@") ? (
           <strong key={i} className="font-semibold underline decoration-dotted underline-offset-2">{p}</strong>
         ) : (
-          <a key={i} href={p} target="_blank" rel="noreferrer noopener" className="break-all underline">{p}</a>
+          dealIn(p) ? <DealLink key={i} id={dealIn(p)!} /> : <a key={i} href={p} target="_blank" rel="noreferrer noopener" className="break-all underline">{p}</a>
         ),
       )}
     </span>

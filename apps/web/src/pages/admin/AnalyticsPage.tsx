@@ -99,7 +99,7 @@ export function AnalyticsPage() {
   const peakActive = Math.max(0, ...(data ?? []).map((d) => d.active_users));
 
   return (
-    <div>
+    <div className="enter">
       <PageHeader title="Báo cáo sử dụng" description="Hoạt động theo ngày (UTC). Người dùng hoạt động = có gửi tin nhắn, tạo nội dung hoặc thao tác được ghi nhật ký trong ngày." />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label="Khoảng thời gian">

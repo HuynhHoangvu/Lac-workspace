@@ -20,6 +20,7 @@ type Deps struct {
 	Bus              *events.Bus
 	WorkspaceMembers WorkspaceMembers
 	Files            FileGuard
+	Rules            ChannelPolicy
 	WebBaseURL       string // for websocket Origin allow-listing
 }
 
@@ -33,6 +34,7 @@ func New(d Deps) *Service {
 		bus:   d.Bus,
 		wsm:   d.WorkspaceMembers,
 		files: d.Files,
+		rules: d.Rules,
 	}
 }
 

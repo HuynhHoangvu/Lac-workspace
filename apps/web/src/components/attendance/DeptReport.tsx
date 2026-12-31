@@ -24,7 +24,7 @@ export function DeptReport() {
       ) : !data?.length ? (
         <p className="mt-4 rounded-2xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">Chưa có số liệu.</p>
       ) : (
-        <ul className="mt-3 space-y-2">
+        <ul className="enter mt-3 space-y-2">
           {data.map((d) => (
             <li key={d.dept_id || "none"} className="rounded-2xl border border-slate-200 bg-white">
               <button type="button" onClick={() => setOpen(open === d.dept_id ? null : d.dept_id)} className="touch-target-row w-full p-4 text-left md:min-h-0">

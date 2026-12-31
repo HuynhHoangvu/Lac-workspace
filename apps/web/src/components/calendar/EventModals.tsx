@@ -18,8 +18,11 @@ import { useDepartments, type Member } from "../../lib/workspaceAdmin";
 import { useActiveWorkspace } from "../../lib/activeWorkspace";
 import { useMyAccess } from "../../lib/admin";
 import { useRooms } from "../../lib/rooms";
+import { toast } from "sonner";
 import { Modal } from "../motion";
 import { errMsg } from "../admin/ui";
+import { RULES } from "../meetings/HostPanel";
+import { saveMeetingRules, useMeetingRoom, type MeetingRules } from "../../lib/meetings";
 import { IconMeetings, IconSearch } from "../Icons";
 import {
   WEEKDAYS_SHORT,
@@ -115,6 +118,8 @@ export function EventForm({
   const [search, setSearch] = useState("");
   const [withMeeting, setWithMeeting] = useState(!!meeting);
   const [reminder, setReminder] = useState(meeting ? 10 : 15);
+  const { data: roomInfo } = useMeetingRoom(existing?.meeting_id ?? null);
+  const [changedRules, setChangedRules] = useState<Partial<MeetingRules>>({});
   const [deptIds, setDeptIds] = useState<string[]>([]);
   const [companyWide, setCompanyWide] = useState(false);
   const [roomId, setRoomId] = useState("");
@@ -232,7 +237,9 @@ export function EventForm({
         },
       },
       {
-        onSuccess: (ev) => {
+        onSuccess: async (ev) => {
+          if (ev.meeting_id && Object.keys(changedRules).length)
+            await saveMeetingRules(ev.meeting_id, changedRules).catch((e) => toast.error("Đã lưu lịch, nhưng chưa lưu được quy tắc phòng họp", { description: errMsg(e) }));
           onSaved?.(ev);
           onClose();
         },
@@ -423,6 +430,20 @@ export function EventForm({
             </span>
             <input type="checkbox" checked={withMeeting} onChange={(e) => setWithMeeting(e.target.checked)} />
           </label>
+          {withMeeting && (
+            <fieldset className="-mt-2 rounded-lg border border-slate-200 px-3 py-1.5">
+              <legend className="px-1 text-xs font-medium text-slate-600">Quyền trong phòng họp</legend>
+              {RULES.map((r) => (
+                <label key={r.key} className="touch-target-row flex items-center gap-2.5 py-1 md:min-h-0">
+                  <input type="checkbox" checked={changedRules[r.key] ?? roomInfo?.[r.key] ?? false} onChange={(e) => setChangedRules({ ...changedRules, [r.key]: e.target.checked })} />
+                  <span className="min-w-0">
+                    <span className="block text-sm text-slate-800">{r.label}</span>
+                    <span className="block text-[11px] text-slate-500">{r.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-slate-600">Phòng họp</span>
@@ -541,7 +562,7 @@ export function EventDetails({ occ, onClose, onEdit }: { occ: Occurrence; onClos
             onClick={() => navigate(`/meetings?room=${occ.meeting_id}`)}
             className="touch-target-row flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 py-2.5 text-sm font-semibold text-white hover:bg-black"
           >
-            <IconMeetings className="h-4 w-4" /> Tham gia họp
+            <IconMeetings className="h-4 w-4" /> Vào họp
           </button>
         )}
 

@@ -8,7 +8,7 @@ export type Notification = {
   body: string;
   resource_type?: string;
   resource_id?: string;
-  data?: { conversation_id?: string; event_id?: string; link?: string };
+  data?: { conversation_id?: string; event_id?: string; link?: string; urgent?: string };
   read_at?: string;
   created_at: string;
 };
@@ -30,6 +30,7 @@ export function linkOf(n: Notification): string | undefined {
     return ev && n.type !== "calendar.cancelled" ? `/calendar?event=${encodeURIComponent(ev)}` : "/calendar";
   }
   if (n.resource_type === "approval_request") return id ? `/approval?request=${id}` : "/approval";
+  if (n.resource_type === "crm_deal") return id ? `/crm/deals/${id}` : "/crm";
   if (n.type === "attendance.pending") return "/attendance?tab=review";
   if (n.resource_type === "attendance_record") return "/attendance";
   if (n.resource_type === "form_response") return "/forms";
@@ -41,14 +42,29 @@ export function linkOf(n: Notification): string | undefined {
 const key = ["notifications"] as const;
 const unreadKey = ["notifications", "unread-count"] as const;
 
-export function useNotifications(enabled = true) {
-  return useQuery({ queryKey: key, queryFn: () => api<Notification[]>("/notifications?limit=30"), enabled });
+/** "do" is what waits for this person, "fyi" is everything else. */
+export type Box = "do" | "fyi";
+
+export function useNotifications(box: Box, enabled = true) {
+  return useQuery({ queryKey: [...key, box], queryFn: () => api<Notification[]>(`/notifications?limit=30&box=${box}`), enabled });
+}
+
+/** The video room behind a reminder or a "meeting is on" note, while it is still fresh. */
+export function joinOf(n: Notification, now = Date.now()): string | undefined {
+  const link = n.data?.link;
+  const live = n.type === "calendar.reminder" || n.type === "calendar.meeting_started";
+  return live && link?.startsWith("/meetings?room=") && now - Date.parse(n.created_at) < 2 * 3600e3 ? link : undefined;
+}
+
+/** The newest notes of both lists, for what pops up while the app is open. */
+export function useLatestNotifications() {
+  return useQuery({ queryKey: [...key, "latest"], queryFn: () => api<Notification[]>("/notifications?limit=5") });
 }
 
 export function useUnreadNotifications() {
   return useQuery({
     queryKey: unreadKey,
-    queryFn: () => api<{ count: number }>("/notifications/unread-count"),
+    queryFn: () => api<{ count: number; todo: number; fyi: number }>("/notifications/unread-count"),
     refetchInterval: 120_000, // the socket says when something new arrives; this only catches up
   });
 }

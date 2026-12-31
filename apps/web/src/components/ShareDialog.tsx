@@ -42,7 +42,8 @@ export function ShareDialog({ kind, id, name, onClose }: { kind: Kind; id: strin
         </button>
       )}
       {data && (
-        <div className="flex flex-col gap-4 text-xs text-slate-700">
+        // Every choice here saves at once, so closing has nothing to warn about.
+        <div onInput={(e) => e.stopPropagation()} className="flex flex-col gap-4 text-xs text-slate-700">
           <section className="flex flex-col gap-1.5">
             <h3 className="font-semibold text-slate-900">Quyền chung</h3>
             <select

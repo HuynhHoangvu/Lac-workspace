@@ -1,0 +1,3 @@
+# A private workplace app: nothing here is meant for search engines, AI training or copying.
+User-agent: *
+Disallow: /

@@ -1,23 +1,22 @@
 import {
-  createContext,
-  useCallback,
-  useContext,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, animate, motion, useReducedMotion } from "framer-motion";
-import { IconBell, IconCheck, IconInbox, IconX } from "./Icons";
+import { IconInbox, IconX } from "./Icons";
 import { confirmDialog } from "./confirm";
 
 /** House easing: cubic-bezier(.16, 1, .3, 1) */
 const MOTION_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
-function useMediaQuery(query: string): boolean {
+/** How a selected marker or a row travels to its new place, everywhere in the app. */
+export const SLIDE = { duration: 0.24, ease: MOTION_EASE };
+
+export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.matchMedia(query).matches : false,
   );
@@ -505,10 +504,7 @@ export function Tabs<T extends string = string>({
             {active && (
               <motion.span
                 layoutId={indicatorId}
-                transition={{
-                  duration: reduced ? 0 : 0.24,
-                  ease: MOTION_EASE,
-                }}
+                transition={reduced ? { duration: 0 } : SLIDE}
                 className={
                   isPill
                     ? "absolute inset-0 z-0 rounded-lg bg-black shadow-sm"
@@ -546,9 +542,13 @@ export function Tabs<T extends string = string>({
 /* CountUp                                                                    */
 /* -------------------------------------------------------------------------- */
 
+const counted = new Set<string>();
+
 export interface CountUpProps {
   value: number;
   from?: number;
+  /** Counts from zero the first time this key is on screen after the app loads; later only real changes move it. */
+  once?: string;
   /** Animation duration in milliseconds (clamped to 150–550ms). */
   durationMs?: number;
   decimals?: number;
@@ -561,7 +561,8 @@ export interface CountUpProps {
 /** Animated numeric counter respecting cubic-bezier(.16,1,.3,1) and reduced motion. */
 export function CountUp({
   value,
-  from = 0,
+  from: start0 = 0,
+  once,
   durationMs = 450,
   decimals = 0,
   prefix = "",
@@ -573,6 +574,8 @@ export function CountUp({
   const clampedDurationSec =
     Math.min(550, Math.max(150, durationMs)) / 1000;
 
+  const [from] = useState(once && counted.has(once) ? value : start0);
+  useEffect(() => void (once && counted.add(once)), [once]);
   const mountedRef = useRef(false);
   const currentRef = useRef(reduced ? value : from);
   const [display, setDisplay] = useState<number>(reduced ? value : from);
@@ -622,258 +625,38 @@ export function CountUp({
 }
 
 /* -------------------------------------------------------------------------- */
-/* ToastProvider + useToast                                                   */
+/* LiveList                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export type ToastVariant = "default" | "success" | "error" | "info";
-export type ToastPosition =
-  | "top-right"
-  | "top-center"
-  | "bottom-right"
-  | "bottom-center";
-
-export interface ToastInput {
-  title: string;
-  description?: string;
-  variant?: ToastVariant;
-  durationMs?: number;
-  action?: {
-    label: string;
-    onClick: () => void;
-  };
-}
-
-interface ToastRecord extends ToastInput {
-  id: string;
-  variant: ToastVariant;
-}
-
-export interface ToastContextValue {
-  toast: (input: ToastInput | string) => string;
-  success: (title: string, description?: string) => string;
-  error: (title: string, description?: string) => string;
-  info: (title: string, description?: string) => string;
-  dismiss: (id: string) => void;
-  clear: () => void;
-}
-
-const ToastContext = createContext<ToastContextValue | null>(null);
-
-const TOAST_POSITION_CLASS: Record<ToastPosition, string> = {
-  "top-right":
-    "top-[calc(env(safe-area-inset-top,0px)+0.75rem)] inset-x-0 mx-auto items-center sm:inset-x-auto sm:mx-0 sm:right-4 sm:items-end md:top-4",
-  "top-center":
-    "top-[calc(env(safe-area-inset-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 items-center md:top-4",
-  "bottom-right":
-    "bottom-[calc(var(--mobile-tab-bar-height,3.5rem)+env(safe-area-inset-bottom,0px)+0.75rem)] inset-x-0 mx-auto items-center sm:inset-x-auto sm:mx-0 sm:right-4 sm:items-end md:bottom-4",
-  "bottom-center":
-    "bottom-[calc(var(--mobile-tab-bar-height,3.5rem)+env(safe-area-inset-bottom,0px)+0.75rem)] left-1/2 -translate-x-1/2 items-center md:bottom-4",
-};
-
-function ToastIcon({ variant }: { variant: ToastVariant }) {
-  if (variant === "success") {
-    return (
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-black">
-        <IconCheck className="h-3.5 w-3.5" />
-      </span>
-    );
-  }
-  if (variant === "error") {
-    return (
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/40 bg-black text-white">
-        <IconX className="h-3.5 w-3.5" />
-      </span>
-    );
-  }
-  return (
-    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/15 text-white">
-      <IconBell className="h-3.5 w-3.5" />
-    </span>
-  );
-}
-
-export interface ToastProviderProps {
-  children: ReactNode;
-  position?: ToastPosition;
-  maxToasts?: number;
-}
-
-/** Monochrome toast notification provider backed by Framer Motion. */
-export function ToastProvider({
-  children,
-  position = "bottom-right",
-  maxToasts = 5,
-}: ToastProviderProps) {
-  const [toasts, setToasts] = useState<ToastRecord[]>([]);
-  const timersRef = useRef<Map<string, number>>(new Map());
-  const seqRef = useRef(0);
+/** Rows that close the gap when one of them is done. Goes inside a `relative` parent. */
+export function LiveList<T>({ items, keyOf, children, as = "div", className }: {
+  items: readonly T[];
+  keyOf: (item: T) => string;
+  children: (item: T, index: number) => ReactNode;
+  as?: "div" | "li";
+  className?: string;
+}) {
   const reduced = useReducedMotion() ?? false;
-
-  const dismiss = useCallback((id: string) => {
-    const timer = timersRef.current.get(id);
-    if (timer !== undefined) {
-      window.clearTimeout(timer);
-      timersRef.current.delete(id);
-    }
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
-
-  const clear = useCallback(() => {
-    timersRef.current.forEach((t) => window.clearTimeout(t));
-    timersRef.current.clear();
-    setToasts([]);
-  }, []);
-
-  useEffect(() => {
-    const timers = timersRef.current;
-    return () => {
-      timers.forEach((t) => window.clearTimeout(t));
-      timers.clear();
-    };
-  }, []);
-
-  const toast = useCallback(
-    (input: ToastInput | string): string => {
-      const normalized: ToastInput =
-        typeof input === "string" ? { title: input } : input;
-      const id = `toast-${++seqRef.current}`;
-      const record: ToastRecord = {
-        ...normalized,
-        id,
-        variant: normalized.variant ?? "default",
-      };
-
-      setToasts((prev) => {
-        const next = [...prev, record];
-        if (next.length > maxToasts) {
-          const overflow = next.slice(0, next.length - maxToasts);
-          overflow.forEach((item) => {
-            const t = timersRef.current.get(item.id);
-            if (t !== undefined) {
-              window.clearTimeout(t);
-              timersRef.current.delete(item.id);
-            }
-          });
-          return next.slice(next.length - maxToasts);
-        }
-        return next;
-      });
-
-      const delay = normalized.durationMs ?? 3600;
-      if (delay > 0 && typeof window !== "undefined") {
-        const timer = window.setTimeout(() => dismiss(id), delay);
-        timersRef.current.set(id, timer);
-      }
-
-      return id;
-    },
-    [dismiss, maxToasts],
-  );
-
-  const value = useMemo<ToastContextValue>(
-    () => ({
-      toast,
-      success: (title, description) =>
-        toast({ title, description, variant: "success" }),
-      error: (title, description) =>
-        toast({ title, description, variant: "error" }),
-      info: (title, description) =>
-        toast({ title, description, variant: "info" }),
-      dismiss,
-      clear,
-    }),
-    [toast, dismiss, clear],
-  );
-
-  const slideY = position.startsWith("top") ? -12 : 12;
-
+  const Row = as === "li" ? motion.li : motion.div;
+  // shortcut: rows of a list over 100 jump instead of sliding, measuring them all costs frames.
+  const still = reduced || items.length > 100;
   return (
-    <ToastContext.Provider value={value}>
-      {children}
-      {typeof document !== "undefined" &&
-        createPortal(
-          <div
-            aria-live="polite"
-            className={`pointer-events-none fixed z-[60] flex w-full max-w-sm flex-col gap-2 px-3 sm:px-0 ${TOAST_POSITION_CLASS[position]}`}
-          >
-            <AnimatePresence initial={false}>
-              {toasts.map((item) => (
-                <motion.div
-                  key={item.id}
-                  layout={!reduced}
-                  initial={
-                    reduced
-                      ? { opacity: 1 }
-                      : { opacity: 0, y: slideY, scale: 0.97 }
-                  }
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={
-                    reduced
-                      ? { opacity: 0 }
-                      : {
-                          opacity: 0,
-                          y: slideY / 2,
-                          scale: 0.97,
-                          transition: { duration: 0.16, ease: MOTION_EASE },
-                        }
-                  }
-                  transition={{
-                    duration: reduced ? 0 : 0.24,
-                    ease: MOTION_EASE,
-                  }}
-                  role="status"
-                  className="pointer-events-auto flex w-full items-start gap-3 rounded-xl border border-white/15 bg-black px-3.5 py-3 text-white shadow-2xl"
-                >
-                  <div className="mt-0.5">
-                    <ToastIcon variant={item.variant} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold leading-snug text-white">
-                      {item.title}
-                    </p>
-                    {item.description && (
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-neutral-300">
-                        {item.description}
-                      </p>
-                    )}
-                    {item.action && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          item.action?.onClick();
-                          dismiss(item.id);
-                        }}
-                        className="press mt-2 inline-flex min-h-[44px] items-center rounded-md border border-white/25 bg-white/10 px-3 py-2 text-[11px] font-medium text-white transition-colors hover:bg-white/20 sm:min-h-0 sm:px-2.5 sm:py-1"
-                      >
-                        {item.action.label}
-                      </button>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Đóng thông báo"
-                    onClick={() => dismiss(item.id)}
-                    className="press -mr-2 -my-1.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-white/10 hover:text-white sm:-mr-1 sm:-mt-0.5 sm:mb-0 sm:h-6 sm:w-6"
-                  >
-                    <IconX className="h-3.5 w-3.5" />
-                  </button>
-                </motion.div>
-              ))}
-            </AnimatePresence>
-          </div>,
-          document.body,
-        )}
-    </ToastContext.Provider>
+    <AnimatePresence initial={false} mode="popLayout">
+      {items.map((item, i) => (
+        <Row
+          key={keyOf(item)}
+          layout={still ? false : "position"}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: still ? 0 : 0.12 } }}
+          transition={SLIDE}
+          className={className}
+        >
+          {children(item, i)}
+        </Row>
+      ))}
+    </AnimatePresence>
   );
-}
-
-/** Access toast triggers inside a `<ToastProvider>`. */
-export function useToast(): ToastContextValue {
-  const ctx = useContext(ToastContext);
-  if (!ctx) {
-    throw new Error("useToast must be used within a ToastProvider");
-  }
-  return ctx;
 }
 
 /* -------------------------------------------------------------------------- */

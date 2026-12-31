@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -218,6 +219,10 @@ func evalCondition(cfg []byte, vars map[string]any) (bool, string) {
 		return str(got) != str(c.Value), detail
 	case "contains":
 		return strings.Contains(str(got), str(c.Value)), detail
+	case "gt", "lt":
+		a, errA := strconv.ParseFloat(str(got), 64)
+		b, errB := strconv.ParseFloat(str(c.Value), 64)
+		return errA == nil && errB == nil && (c.Op == "gt" && a > b || c.Op == "lt" && a < b), detail
 	default:
 		return false, "unknown op " + c.Op
 	}

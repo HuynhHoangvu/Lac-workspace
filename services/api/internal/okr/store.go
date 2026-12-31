@@ -40,8 +40,8 @@ func (s *store) seedDefaults(ctx context.Context, tenantID, userID, userName str
 	objID := "obj-" + id.New()
 	_, err = s.db.Exec(ctx, `
 		INSERT INTO okr_objectives (id, tenant_id, cycle_id, title, description, level, department_name, owner_id, owner_name, status, progress)
-		VALUES ($1, $2, $3, $4, $5, 'company', 'Ban Giám đốc', $6, $7, 'on_track', 65)
-	`, objID, tenantID, cycleID, "Đột phá tăng trưởng doanh thu & mở rộng hệ sinh thái số LẠC tại Việt Nam", "Mục tiêu trọng tâm nhằm gia tăng gắn kết đội ngũ và số hoá toàn diện quy trình vận hành.", userID, userName)
+		VALUES ($1, $2, $3, $4, $5, 'company', 'Ban Giám đốc', $6, $7, 'on_track', 72.5)
+	`, objID, tenantID, cycleID, "Tăng doanh thu và giữ người giỏi", "Mục tiêu mẫu để dùng thử. Sửa hoặc xóa tùy ý.", userID, userName)
 	if err != nil {
 		return err
 	}
@@ -51,8 +51,8 @@ func (s *store) seedDefaults(ctx context.Context, tenantID, userID, userName str
 	_, _ = s.db.Exec(ctx, `
 		INSERT INTO okr_key_results (id, tenant_id, objective_id, title, type, start_value, target_value, current_value, unit, confidence, owner_id, owner_name)
 		VALUES
-			($1, $2, $3, 'Cán mốc 15,000 người dùng hoạt động hàng tháng (MAU)', 'number', 8000, 15000, 11500, 'người dùng', 8.5, $4, $5),
-			($6, $2, $3, 'Chỉ số hài lòng trải nghiệm nhân viên nội bộ (eNPS) đạt từ +65 điểm', 'number', 30, 65, 58, 'điểm', 9.0, $4, $5)
+			($1, $2, $3, 'Ký 20 hợp đồng mới', 'number', 0, 20, 13, 'hợp đồng', 8.5, $4, $5),
+			($6, $2, $3, 'Điểm hài lòng của nhân viên đạt 65', 'number', 30, 65, 58, 'điểm', 9.0, $4, $5)
 	`, kr1ID, tenantID, objID, userID, userName, kr2ID)
 
 	return nil

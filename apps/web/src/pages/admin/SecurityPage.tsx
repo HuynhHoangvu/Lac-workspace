@@ -23,7 +23,7 @@ export function SecurityPage() {
 
   return (
     <form
-      className="space-y-4"
+      className="enter space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
         const invite_domains = domains.split(/[\s,;]+/).map((d) => d.trim()).filter(Boolean);
@@ -74,6 +74,16 @@ export function SecurityPage() {
             <div className="text-xs text-slate-500">Thành viên thường chỉ mời được vai trò Thành viên hoặc Khách.</div>
           </div>
           <Toggle label="Thành viên được mời" checked={form.members_can_invite} onChange={(v) => set("members_can_invite", v)} />
+        </div>
+      </Section>
+
+      <Section title="Kênh trò chuyện">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm text-slate-700">Ai cũng được tạo kênh</div>
+            <div className="text-xs text-slate-500">Tắt thì chỉ quản trị và trưởng phòng tạo được kênh. Nhóm trò chuyện thì ai cũng tạo được, trừ Khách.</div>
+          </div>
+          <Toggle label="Ai cũng được tạo kênh" checked={form.members_can_create_channels} onChange={(v) => set("members_can_create_channels", v)} />
         </div>
       </Section>
 

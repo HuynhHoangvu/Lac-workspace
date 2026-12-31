@@ -27,7 +27,7 @@ type Company struct {
 var ProductKeys = []string{
 	"chat", "docs", "base", "meetings", "calendar", "attendance", "approval", "forms",
 	"minutes", "okr", "slides", "meegle", "rooms", "copilot", "automations",
-	"records",
+	"records", "crm",
 }
 
 // Products maps a product key to whether it is enabled. Missing keys default
@@ -47,6 +47,8 @@ type Security struct {
 	InviteDomains    []string `json:"invite_domains" validate:"max=50"`
 	MembersCanInvite bool     `json:"members_can_invite"`
 	GuestAllowed     bool     `json:"guest_allowed"`
+	// MembersCreateChannels opens channel creation to everyone, not only admins and heads.
+	MembersCreateChannels bool `json:"members_can_create_channels"`
 }
 
 func defaultSecurity() Security { return Security{GuestAllowed: true, InviteDomains: []string{}} }
@@ -225,6 +227,12 @@ func (s *Service) CheckInvite(ctx context.Context, email, role string) error {
 func (s *Service) MembersCanInvite(ctx context.Context) bool {
 	st, err := s.settings(ctx, reqctx.TenantID(ctx))
 	return err == nil && st.Security.MembersCanInvite
+}
+
+// MembersCanCreateChannels reports whether plain members may open company channels.
+func (s *Service) MembersCanCreateChannels(ctx context.Context) bool {
+	st, err := s.settings(ctx, reqctx.TenantID(ctx))
+	return err == nil && st.Security.MembersCreateChannels
 }
 
 // ProductOn reports whether the workspace admin left this product enabled.

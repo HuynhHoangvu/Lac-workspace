@@ -100,7 +100,7 @@ func (h *handler) features(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	httpx.OK(w, map[string]any{"products": st.productsView()})
+	httpx.OK(w, map[string]any{"products": st.productsView(), "members_can_create_channels": st.Security.MembersCreateChannels})
 }
 
 func (h *handler) getSettings(w http.ResponseWriter, r *http.Request) {

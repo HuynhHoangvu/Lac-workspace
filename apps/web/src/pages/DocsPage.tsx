@@ -487,7 +487,7 @@ function List({
   };
   items.filter((it) => !(it.kind === "document" && it.parent_id && items.some((x) => x.id === it.parent_id))).forEach(add);
   return (
-    <div className="space-y-0.5">
+    <div className="enter space-y-0.5">
       {title && <div className="px-2 py-1 text-[11px] font-semibold text-slate-400">{title}</div>}
       {ordered.map((it) => {
         const active = it.id === activeId;

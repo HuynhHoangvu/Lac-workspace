@@ -49,7 +49,8 @@ export type ProductKey =
   | "rooms"
   | "copilot"
   | "automations"
-  | "records";
+  | "records"
+  | "crm";
 
 export type Company = {
   legal_name: string;
@@ -63,6 +64,7 @@ export type Security = {
   invite_domains: string[];
   members_can_invite: boolean;
   guest_allowed: boolean;
+  members_can_create_channels: boolean;
 };
 
 export type AdminSettings = {
@@ -142,7 +144,7 @@ const wsKey = (...k: unknown[]) => ["admin", getActiveWorkspaceId(), ...k];
 
 export function useFeatures() {
   const id = useActiveWorkspace((s) => s.id);
-  return useQuery<{ products: Record<ProductKey, boolean> }>({
+  return useQuery<{ products: Record<ProductKey, boolean>; members_can_create_channels: boolean }>({
     queryKey: ["admin", id, "features"],
     queryFn: () => api("/admin/features"),
     enabled: !!id,

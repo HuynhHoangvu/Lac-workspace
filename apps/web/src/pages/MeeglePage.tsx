@@ -113,36 +113,36 @@ export function MeeglePage() {
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="h-full overflow-y-auto bg-slate-50/50 pb-10 safe-bottom-nav">
+    <div className="enter h-full overflow-y-auto bg-slate-50/50 pb-10 safe-bottom-nav">
       {/* LẠC Curved Black Hero Header */}
-      <div className="rounded-b-[2rem] bg-black px-4 pt-6 pb-7 text-white shadow-xl relative overflow-hidden sm:rounded-b-[2.5rem] sm:px-6 sm:pt-7 sm:pb-8">
+      <div className="hero rounded-b-[2rem] bg-black px-4 pt-6 pb-7 text-white shadow-xl relative overflow-hidden sm:rounded-b-[2.5rem] sm:px-6 sm:pt-7 sm:pb-8">
         <div className="max-w-7xl mx-auto relative z-10">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="hero-top flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="min-w-0">
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium text-white/90 backdrop-blur-sm">
+              <div className="hero-more inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium text-white/90 backdrop-blur-sm">
                 <IconMeegle className="w-3.5 h-3.5 text-white shrink-0" />
                 <span>Quản lý Dự án & Tiến độ</span>
               </div>
               <h1 className="mt-3 flex flex-wrap items-center gap-2 text-2xl font-bold tracking-tight text-white md:text-3xl">
-                <span>Dự án & Nhiệm vụ Agile</span>
+                <span className="sm:hidden">Dự án</span><span className="hidden sm:inline">Dự án & Nhiệm vụ Agile</span>
                 {currentProject && (
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-white/15 border border-white/20 tracking-wider">
+                  <span className="hero-more text-xs font-semibold px-2.5 py-1 rounded-md bg-white/15 border border-white/20 tracking-wider">
                     {currentProject.key}
                   </span>
                 )}
               </h1>
-              <p className="mt-1.5 text-xs sm:text-sm text-slate-300 max-w-2xl">
+              <p className="hero-more mt-1.5 text-xs sm:text-sm text-slate-300 max-w-2xl">
                 Bảng Kanban linh hoạt, quản lý Sprint, phân công nhiệm vụ và đồng bộ tệp tài liệu tiêu chuẩn LẠC.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="hero-act flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowCreateProject(true)}
                 className="touch-target-row inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-all motion-reduce:transition-none hover:bg-white/20 sm:flex-initial md:min-h-0"
               >
-                <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>Thêm dự án</span>
+                <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span className="sm:hidden">Dự án</span><span className="hidden sm:inline">Thêm dự án</span>
               </button>
               {activeProjectId && (
                 <>
@@ -151,14 +151,14 @@ export function MeeglePage() {
                     onClick={() => setShowCreateSprint(true)}
                     className="touch-target-row inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-all motion-reduce:transition-none hover:bg-white/20 sm:flex-initial md:min-h-0"
                   >
-                    <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>Sprint mới</span>
+                    <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span className="sm:hidden">Sprint</span><span className="hidden sm:inline">Sprint mới</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowCreateTask(true)}
                     className="touch-target-row inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-black shadow-md transition-all motion-reduce:transition-none hover:bg-slate-100 sm:w-auto md:min-h-0"
                   >
-                    <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span>Tạo nhiệm vụ</span>
+                    <IconPlus className="inline-block h-3.5 w-3.5 align-[-2px]" /><span className="sm:hidden">Việc</span><span className="hidden sm:inline">Tạo nhiệm vụ</span>
                   </button>
                 </>
               )}
@@ -166,21 +166,21 @@ export function MeeglePage() {
           </div>
 
           {/* Metric Chips */}
-          <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="hero-stats mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-sm">
-              <div className="text-[11px] font-medium text-slate-400">Dự án hoạt động</div>
+              <div className="text-[11px] font-medium text-slate-400"><span className="sm:hidden">Dự án</span><span className="hidden sm:inline">Dự án hoạt động</span></div>
               <div className="mt-1 text-2xl font-bold text-white">{projects?.length ?? 0}</div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-sm">
-              <div className="text-[11px] font-medium text-slate-400">Tổng nhiệm vụ</div>
+              <div className="text-[11px] font-medium text-slate-400"><span className="sm:hidden">Nhiệm vụ</span><span className="hidden sm:inline">Tổng nhiệm vụ</span></div>
               <div className="mt-1 text-2xl font-bold text-white">{totalTasks}</div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-sm">
-              <div className="text-[11px] font-medium text-slate-400">Đang triển khai</div>
+              <div className="text-[11px] font-medium text-slate-400"><span className="sm:hidden">Đang làm</span><span className="hidden sm:inline">Đang triển khai</span></div>
               <div className="mt-1 text-2xl font-bold text-blue-400">{inProgressTasks}</div>
             </div>
             <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-sm">
-              <div className="text-[11px] font-medium text-slate-400">Tiến độ hoàn thành</div>
+              <div className="text-[11px] font-medium text-slate-400"><span className="sm:hidden">Xong</span><span className="hidden sm:inline">Tiến độ hoàn thành</span></div>
               <div className="mt-1 text-2xl font-bold text-emerald-400">{completionPercent}%</div>
             </div>
           </div>
@@ -188,9 +188,9 @@ export function MeeglePage() {
       </div>
 
       {/* Main Body */}
-      <div className="mx-auto mt-6 max-w-7xl px-4 sm:mt-8 sm:px-6">
+      <div className="mx-auto mt-3 max-w-7xl px-4 sm:mt-8 sm:px-6">
         <Tabs
-          className="mb-4 w-full sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
+          className="mb-2 w-full sm:mb-4 sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none"
           items={[
             { id: "board", label: "Bảng dự án" },
             { id: "mine", label: "Việc của tôi" },
@@ -209,9 +209,9 @@ export function MeeglePage() {
         ) : (
         <>
         {/* Project Selector Bar */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-sm">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-1 bg-white rounded-2xl border border-slate-200 px-3 py-2 sm:gap-4 sm:p-4 shadow-sm">
           <div className="no-scrollbar flex items-center gap-2.5 overflow-x-auto pb-1 md:pb-0">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 shrink-0">Dự án:</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 shrink-0 max-sm:hidden">Dự án:</span>
             {projectsLoading ? (
               <div className="h-8 w-40 bg-slate-100 animate-pulse motion-reduce:animate-none rounded-lg" />
             ) : projects && projects.length > 0 ? (
@@ -334,7 +334,7 @@ export function MeeglePage() {
         />
 
         {/* 4-Column Agile Kanban Board */}
-        <div className="mt-3 grid md:mt-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
+        <div className="enter mt-3 grid md:mt-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
           {STATUS_COLUMNS.map((col) => {
             const colTasks = tasksByStatus[col.key];
             return (
@@ -1403,7 +1403,7 @@ function MyTasksView({ onOpen }: { onOpen: (t: Task) => void }) {
             <h2 className={`mb-2 text-xs font-bold uppercase tracking-wider ${g.key === "overdue" ? "text-red-600" : "text-slate-500"}`}>
               {g.label} · {items.length}
             </h2>
-            <ul className="space-y-2">
+            <ul className="enter space-y-2">
               {items.map((t) => (
                 <li key={t.id}>
                   <button

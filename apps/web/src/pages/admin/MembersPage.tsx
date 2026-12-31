@@ -35,7 +35,7 @@ export function AdminMembersPage() {
   const { data: invites } = useInvitations();
   const pending = invites?.filter((i) => i.status === "pending").length;
   return (
-    <div>
+    <div className="enter">
       <PageHeader title="Thành viên" description="Mời, phân vai trò, tạm khoá hoặc xoá thành viên của không gian làm việc" />
       <InviteForm />
       <Tabs
@@ -168,7 +168,7 @@ function MemberTable() {
               <th className={thCls}></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="enter">
             {rows.map((m) => {
               const manage = canManage(m) && m.status !== "removed";
               return (
@@ -296,7 +296,7 @@ function InvitationTable() {
               <th className={thCls}></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="enter">
             {rows.map((i) => {
               const hasActions = i.status === "pending" || i.status === "expired";
               return (

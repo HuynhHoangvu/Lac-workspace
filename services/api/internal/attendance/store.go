@@ -215,27 +215,43 @@ func (s *store) managers(ctx context.Context, tenantID string) ([]string, error)
 	return out, rows.Err()
 }
 
-type openShift struct{ TenantID, UserID string }
+type dueClock struct {
+	TenantID, UserID string
+	Kind             string // what they still have to do: in or out
+	Shift            string
+	StartMin         int
+	Chat             bool // the workspace uses Messenger, where the assistant can clock them
+}
 
-// openShifts returns users whose latest record in [from,to) is a clock-in.
-func (s *store) openShifts(ctx context.Context, from, to time.Time) ([]openShift, error) {
+// dueClocks finds who should clock now: "in" from 10 minutes before their shift until it ends,
+// on a workday without holiday or approved leave; "out" once the shift is over (18:30 without a
+// shift). Without a shift nobody is told to come in. Empty tenant and user mean everyone.
+func (s *store) dueClocks(ctx context.Context, tenantID, userID string, now time.Time) ([]dueClock, error) {
+	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	rows, err := s.db.Query(ctx, `
-		SELECT tenant_id, user_id FROM (
-			SELECT DISTINCT ON (tenant_id, user_id) tenant_id, user_id, kind
-			FROM attendance_records WHERE at >= $1 AND at < $2
-			ORDER BY tenant_id, user_id, at DESC) t
-		WHERE kind = 'in'`, from, to)
+		SELECT m.tenant_id, m.user_id, CASE WHEN r.kind IS NULL THEN 'in' ELSE 'out' END,
+		       COALESCE(sh.name, ''), COALESCE(sh.start_min, 0), COALESCE((ts.products->>'chat')::boolean, true)
+		FROM memberships m
+		LEFT JOIN tenant_settings ts ON ts.tenant_id = m.tenant_id
+		LEFT JOIN LATERAL (SELECT s.name, s.start_min, s.end_min, s.weekdays FROM attendance_shifts s
+			WHERE s.tenant_id = m.tenant_id AND (s.dept_id IS NULL OR s.dept_id IN
+				(SELECT department_id FROM department_members WHERE tenant_id = m.tenant_id AND user_id = m.user_id))
+			ORDER BY s.dept_id NULLS LAST, s.name LIMIT 1) sh ON true
+		LEFT JOIN LATERAL (SELECT kind FROM attendance_records
+			WHERE tenant_id = m.tenant_id AND user_id = m.user_id AND at >= $3 AND at < $4
+			ORDER BY at DESC LIMIT 1) r ON true
+		WHERE ($1 = '' OR m.tenant_id = $1) AND ($2 = '' OR m.user_id = $2)
+		  AND m.status = 'active' AND m.role <> 'GUEST'
+		  AND COALESCE((ts.products->>'attendance')::boolean, true)
+		  AND ((r.kind = 'in' AND $5::int >= COALESCE(sh.end_min, 1110))
+		    OR (r.kind IS NULL AND $6::int = ANY(sh.weekdays) AND $5::int >= sh.start_min - 10 AND $5::int < sh.end_min
+		        AND NOT EXISTS (SELECT 1 FROM attendance_holidays h WHERE h.tenant_id = m.tenant_id AND h.day = $7::text::date)
+		        AND NOT EXISTS (SELECT 1 FROM approval_requests q JOIN approval_definitions d ON d.id = q.definition_id
+		            WHERE q.tenant_id = m.tenant_id AND q.applicant_id = m.user_id AND q.status = 'approved' AND d.kind = 'leave'
+		              AND q.form_data->>'start_date' <= $7::text AND q.form_data->>'end_date' >= $7::text)))`,
+		tenantID, userID, from, from.AddDate(0, 0, 1), now.Hour()*60+now.Minute(), int(now.Weekday()), from.Format("2006-01-02"))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []openShift
-	for rows.Next() {
-		var o openShift
-		if err := rows.Scan(&o.TenantID, &o.UserID); err != nil {
-			return nil, err
-		}
-		out = append(out, o)
-	}
-	return out, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[dueClock])
 }

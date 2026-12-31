@@ -22,7 +22,12 @@ type Service struct {
 	web        string
 	cache      *settingsCache
 	sessionAge sync.Map // session id -> created_at
+	leaving    func(ctx context.Context, userID string) error
 }
+
+// OnLeave registers a check that may refuse a suspension, for example because the person still
+// looks after customers.
+func (s *Service) OnLeave(check func(ctx context.Context, userID string) error) { s.leaving = check }
 
 // ── settings ──────────────────────────────────────────────────────────────
 
@@ -64,6 +69,7 @@ func (s *Service) UpdateSecurity(ctx context.Context, sec Security) (Settings, e
 	return s.put(ctx, "security", sec, "settings.security_updated", map[string]any{
 		"session_ttl_hours": sec.SessionTTLHours, "invite_domains": sec.InviteDomains,
 		"members_can_invite": sec.MembersCanInvite, "guest_allowed": sec.GuestAllowed,
+		"members_can_create_channels": sec.MembersCreateChannels,
 	})
 }
 
@@ -163,6 +169,11 @@ func (s *Service) guardTarget(ctx context.Context, target string, lastOwnerCheck
 func (s *Service) SuspendMember(ctx context.Context, target string) error {
 	if _, _, err := s.guardTarget(ctx, target, true); err != nil {
 		return err
+	}
+	if s.leaving != nil {
+		if err := s.leaving(ctx, target); err != nil {
+			return err
+		}
 	}
 	if err := s.store.setMemberStatus(ctx, reqctx.TenantID(ctx), target, "active", "suspended"); err != nil {
 		return err

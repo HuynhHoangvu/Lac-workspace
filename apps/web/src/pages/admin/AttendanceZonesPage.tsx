@@ -31,6 +31,7 @@ import {
 } from "../../components/admin/ui";
 import { Modal } from "../../components/motion";
 import { PendingRow } from "../../components/attendance/PendingRow";
+import { LiveList } from "../../components/motion";
 import { IconMapPin, IconPlus } from "../../components/Icons";
 
 const DEFAULT_CENTER: [number, number] = [10.7769, 106.7009]; // TP.HCM
@@ -218,7 +219,7 @@ export function AttendanceZonesPage() {
   };
 
   return (
-    <div>
+    <div className="enter">
       <PageHeader
         title="Quản lý Chấm công"
         description="Thiết lập khu vực GPS, duyệt chấm công ngoài khu vực và theo dõi báo cáo công nhân viên."
@@ -343,7 +344,7 @@ export function AttendanceZonesPage() {
           <Section title="Danh sách khu vực">
             {isLoading && <SkeletonRows />}
             {zones && !zones.length && <EmptyState title="Chưa có khu vực" hint="Khi chưa có khu vực, mọi lượt chấm công đều cần ảnh và lý do." />}
-            <ul className="divide-y divide-slate-100">
+            <ul className="enter divide-y divide-slate-100">
               {zones?.map((z) => (
                 <li key={z.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
@@ -364,8 +365,8 @@ export function AttendanceZonesPage() {
       {tab === "pending" && (
         <Section title={`Chờ duyệt${pending?.length ? ` (${pending.length})` : ""}`} description="Lượt chấm công ngoài khu vực kèm ảnh và lý do cần phê duyệt.">
           {pending && !pending.length && <EmptyState title="Không có lượt nào chờ duyệt" />}
-          <ul className="divide-y divide-slate-100">
-            {pending?.map((r) => <PendingRow key={r.id} r={r} />)}
+          <ul className="enter relative divide-y divide-slate-100">
+            <LiveList as="li" items={pending ?? []} keyOf={(r) => r.id}>{(r) => <PendingRow r={r} />}</LiveList>
           </ul>
         </Section>
       )}
@@ -412,7 +413,7 @@ export function AttendanceZonesPage() {
                     <th className={`${thCls} text-right`}>Thao tác</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="enter">
                   {summaries.map((s) => (
                     <tr key={s.user_id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
                       <td className={`${tdCls} font-semibold text-slate-900`} data-label="Nhân viên">{s.user_name}</td>

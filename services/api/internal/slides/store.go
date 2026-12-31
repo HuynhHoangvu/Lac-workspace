@@ -32,8 +32,8 @@ func (s *store) seedDefaults(ctx context.Context, tenantID, userID, userName str
 	_, err := s.db.Exec(ctx, `
 		INSERT INTO slide_decks (id, tenant_id, title, description, theme, aspect_ratio, visibility, created_by, creator_name)
 		VALUES ($1, $2, $3, $4, 'light', '16:9', 'workspace', $5, $6)
-	`, deckID, tenantID, "Chiến lược Phát triển & Tăng trưởng Hệ sinh thái LẠC 2026 - 2027",
-		"Bản trình chiếu định hướng phát triển sản phẩm, mục tiêu tăng trưởng và lộ trình tính năng toàn diện cho doanh nghiệp.",
+	`, deckID, tenantID, "Hướng dẫn dùng Lạc cho nhân viên mới",
+		"Bài mẫu để dùng thử phần trình chiếu. Sửa hoặc xóa tùy ý.",
 		userID, userName)
 	if err != nil {
 		return err
@@ -43,34 +43,34 @@ func (s *store) seedDefaults(ctx context.Context, tenantID, userID, userName str
 	sld2 := "sld-" + id.New()
 	sld3 := "sld-" + id.New()
 
-	c1, _ := json.Marshal(map[string]any{"presenter": "Ban Giám đốc & Đội ngũ Sản phẩm", "date": "Quý 4, 2026"})
+	c1, _ := json.Marshal(map[string]any{"presenter": "Phòng Nhân sự", "date": "Bài mẫu"})
 	bg1, _ := json.Marshal(map[string]any{"type": "color", "value": "#000000", "text_color": "#ffffff"})
 	_, _ = s.db.Exec(ctx, `
 		INSERT INTO slides (id, tenant_id, deck_id, slide_order, layout, title, subtitle, content, notes, background)
 		VALUES ($1, $2, $3, 0, 'title_slide', $4, $5, $6, $7, $8)
-	`, sld1, tenantID, deckID, "Hệ sinh thái Số Toàn diện LẠC", "Kết nối để cùng tiến xa · Kế hoạch Hành động & Đột phá 2026 - 2027",
-		c1, "Chào mừng toàn thể đội ngũ đến với buổi thuyết trình chiến lược phát triển LẠC giai đoạn mới.", bg1)
+	`, sld1, tenantID, deckID, "Chào mừng bạn đến với công ty", "Ngày đầu làm việc với Lạc",
+		c1, "Giới thiệu ngắn, khoảng 5 phút.", bg1)
 
-	c2, _ := json.Marshal(map[string]any{"metric": "15,000+", "metric_label": "Người dùng hoạt động hàng tháng (MAU)", "detail": "Thời gian phản hồi P95 đạt dưới 120ms với tỷ lệ sẵn sàng 99.95%"})
+	c2, _ := json.Marshal(map[string]any{"metric": "3 việc", "metric_label": "Vào ca, xem việc hôm nay, trả lời tin nhắn", "detail": "Tất cả nằm ngay trên trang chủ và chuông thông báo"})
 	bg2, _ := json.Marshal(map[string]any{"type": "color", "value": "#ffffff", "text_color": "#000000"})
 	_, _ = s.db.Exec(ctx, `
 		INSERT INTO slides (id, tenant_id, deck_id, slide_order, layout, title, subtitle, content, notes, background)
 		VALUES ($1, $2, $3, 1, 'metric_highlight', $4, $5, $6, $7, $8)
-	`, sld2, tenantID, deckID, "Cột mốc Tăng trưởng Vượt bậc", "Chỉ số hoạt động thực tế quý 4 năm 2026",
-		c2, "Nhấn mạnh vào nỗ lực tối ưu hạ tầng và mức độ đón nhận mạnh mẽ từ các doanh nghiệp SME tại Việt Nam.", bg2)
+	`, sld2, tenantID, deckID, "Mỗi sáng làm gì", "Mất chưa tới một phút",
+		c2, "Mở trang chủ cho mọi người xem trực tiếp.", bg2)
 
 	c3, _ := json.Marshal(map[string]any{"bullets": []string{
-		"Chấm công GPS & Khu vực thông minh (Attendance)",
-		"Quy trình Phê duyệt điện tử đa cấp (Approval)",
-		"Biểu mẫu Khảo sát & Thu thập phản hồi (Forms)",
-		"Biên bản họp & Trợ lý tóm tắt thông minh (Minutes AI)",
-		"Quản lý Mục tiêu & Kết quả then chốt (OKR)",
+		"Chấm công trên điện thoại hoặc quét mã QR",
+		"Gửi đơn nghỉ phép và theo dõi kết quả",
+		"Đặt phòng họp, vào họp từ lịch",
+		"Soạn tài liệu chung với đồng nghiệp",
+		"Hỏi Trợ lý Lạc khi cần tìm việc hoặc khách",
 	}})
 	_, _ = s.db.Exec(ctx, `
 		INSERT INTO slides (id, tenant_id, deck_id, slide_order, layout, title, subtitle, content, notes, background)
 		VALUES ($1, $2, $3, 2, 'bullets', $4, $5, $6, $7, $8)
-	`, sld3, tenantID, deckID, "Các Phân hệ Trọng tâm Đã Hoàn thiện", "Chuẩn hóa trải nghiệm vận hành số đồng nhất",
-		c3, "Đi qua từng module cốt lõi đã sẵn sàng phục vụ toàn diện doanh nghiệp.", bg2)
+	`, sld3, tenantID, deckID, "Những việc hay dùng", "Mở từ menu bên trái hoặc nút Thêm trên điện thoại",
+		c3, "Cho mọi người thử ngay trên máy của mình.", bg2)
 
 	return nil
 }

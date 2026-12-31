@@ -24,7 +24,7 @@ export function RolesPage() {
   const admins = (members ?? []).filter((m) => m.status === "active" && (m.role === "OWNER" || m.role === "ADMIN"));
 
   return (
-    <div className="space-y-5">
+    <div className="enter space-y-5">
       <PageHeader title="Vai trò quản trị" description="Ai đang quản trị không gian làm việc và mỗi vai trò được làm gì" />
 
       <Section
@@ -35,7 +35,7 @@ export function RolesPage() {
         {isLoading ? (
           <SkeletonRows n={2} />
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="enter divide-y divide-slate-100">
             {admins.map((m) => (
               <li key={m.user_id} className="flex flex-col gap-1.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
                 <div className="min-w-0">
@@ -51,6 +51,14 @@ export function RolesPage() {
         )}
       </Section>
 
+      <Section
+        title="Vai trò trong Bán hàng"
+        description="Nhân viên bán, Trưởng nhóm và Chỉ xem được gán riêng, không đổi vai trò quản trị. Ở đó cũng có Kiểm tra quyền: một người thấy và làm được gì, vì sao."
+        actions={<Link to="/admin/apps/sales?tab=roles" className="touch-target-row inline-flex items-center text-xs font-medium text-slate-600 hover:text-slate-900 md:min-h-0">Mở vai trò bán hàng</Link>}
+      >
+        <p className="text-xs text-slate-500">Người chưa được gán vai trò sẽ không thấy phần Khách hàng.</p>
+      </Section>
+
       <div>
         <h2 className="mb-2 text-sm font-semibold text-slate-800">Ma trận quyền</h2>
         <TableShell minWidth={640} cards>
@@ -60,7 +68,7 @@ export function RolesPage() {
               {ROLES.map((r) => <th key={r} className={`${thCls} text-center`}>{roleLabel[r]}</th>)}
             </tr>
           </thead>
-          <tbody>
+          <tbody className="enter">
             {matrix.map((row) => (
               <tr key={row.action} className="border-b border-slate-100 last:border-0">
                 <td className={tdCls}>

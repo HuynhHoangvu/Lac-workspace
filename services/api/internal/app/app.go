@@ -27,6 +27,7 @@ import (
 	"github.com/lark-platform/api/internal/calendar"
 	"github.com/lark-platform/api/internal/chat"
 	"github.com/lark-platform/api/internal/copilot"
+	"github.com/lark-platform/api/internal/crm"
 	"github.com/lark-platform/api/internal/doclib"
 	"github.com/lark-platform/api/internal/docs"
 	"github.com/lark-platform/api/internal/files"
@@ -106,12 +107,12 @@ func New(ctx context.Context, d Deps) http.Handler {
 	filesSvc := files.New(files.Deps{DB: d.DB, Storage: d.Storage})
 	chatSvc := chat.New(chat.Deps{
 		DB: d.DB, Redis: d.Redis, Bus: bus,
-		WorkspaceMembers: wsSvc, Files: filesSvc, WebBaseURL: cfg.WebBaseURL,
+		WorkspaceMembers: wsSvc, Files: filesSvc, Rules: adminSvc, WebBaseURL: cfg.WebBaseURL,
 	})
 	go chatSvc.Hub().Run(ctx)
 	docsSvc := docs.New(docs.Deps{DB: d.DB, Redis: d.Redis, Bus: bus, SidecarURL: cfg.RealtimeSidecarURL})
 	meetingsSvc := meetings.New(meetings.Deps{
-		DB: d.DB, WorkspaceMembers: wsSvc,
+		DB: d.DB, Live: chatSvc.Hub().Changed,
 		LiveKitURL:       os.Getenv("LIVEKIT_PUBLIC_URL"),
 		LiveKitAPIURL:    os.Getenv("LIVEKIT_URL"),
 		LiveKitAPIKey:    os.Getenv("LIVEKIT_API_KEY"),
@@ -144,6 +145,13 @@ func New(ctx context.Context, d Deps) http.Handler {
 	})
 	go calendarSvc.RunReminders(ctx, 30*time.Second)
 	meetingsSvc.OnJoin(calendarSvc.MeetingStarted)
+	crmSvc := crm.New(crm.Deps{
+		DB: d.DB, Audit: auditor, Bus: bus, Files: filesSvc, Notifier: crmNotifier{notificationsSvc},
+		Calendar: crmCalendar{calendarSvc}, Live: chatSvc.Hub().Changed,
+	})
+	go crmSvc.Run(ctx, time.Minute)
+	adminSvc.OnLeave(crmSvc.HoldsCustomers)
+	wsSvc.OnLeave(crmSvc.HoldsCustomers)
 	attendanceSvc := attendance.New(attendance.Deps{
 		DB: d.DB, Files: filesSvc, Notifier: attendanceNotifier{notificationsSvc}, Live: chatSvc.Hub().Changed,
 		WebBaseURL: cfg.WebBaseURL,
@@ -218,6 +226,7 @@ func New(ctx context.Context, d Deps) http.Handler {
 		minutes.NewModule(minutesSvc, authMW.RequireAuth, tenant("minutes")),
 		okr.NewModule(okrSvc, authMW.RequireAuth, tenant("okr")),
 		slides.NewModule(slidesSvc, authMW.RequireAuth, tenant("slides")),
+		crm.NewModule(crmSvc, authMW.RequireAuth, tenant("crm")),
 		meegle.NewModule(meegleSvc, authMW.RequireAuth, tenant("meegle")),
 		rooms.NewModule(roomsSvc, authMW.RequireAuth, tenant("rooms")),
 		copilot.NewModule(copilotSvc, authMW.RequireAuth, tenant("copilot")),
@@ -227,9 +236,13 @@ func New(ctx context.Context, d Deps) http.Handler {
 			tenant("", admin.AuditRoutes(auditor, "billing", admin.BillingAuditActions))),
 		admin.NewModule(adminSvc, checker, authMW.RequireAuth, tenant("")),
 		&homeModule{db: d.DB, admin: adminSvc, approval: approvalSvc, attend: attendanceSvc, calendar: calendarSvc,
-			meegle: meegleSvc, notices: notificationsSvc, require: authMW.RequireAuth, tenant: tenant(""), vn: homeLoc()},
+			meegle: meegleSvc, crm: crmSvc, notices: notificationsSvc, require: authMW.RequireAuth, tenant: tenant(""), vn: homeLoc()},
 	}
 	r.Route("/api/v1", func(api chi.Router) {
+		api.Use(limitSignIn(limiter, cfg.SessionCookieName, signInRequestsPerMinute))
+		if os.Getenv("DEMO_SEED") == "true" {
+			api.Use(lockDemo)
+		}
 		api.Use(httpx.Idempotency(d.Redis))
 		for _, m := range modules {
 			m.Routes(api)

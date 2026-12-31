@@ -37,6 +37,8 @@ tags:
     description: Projects & Agile Kanban Board (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
   - name: rooms
     description: Meeting Room Booking & Resource Scheduling (docs/IMPLEMENTATION_PROGRESS.md). Session cookie + X-Workspace-Id.
+  - name: crm
+    description: Customers, deals, next tasks and sales figures. Session cookie + X-Workspace-Id. What a caller sees depends on their sales role and the workspace policy. Money is whole dong.
 
 paths:
   /auth/register:
@@ -151,7 +153,15 @@ paths:
   /notifications/unread-count:
     get:
       tags: [notifications]
-      responses: { "200": { description: unread notification count } }
+      description: >-
+        count is everything unread. todo (needs me) and fyi leave out what the bell shows from its
+        current state instead: approvals, attendance, due customers, announcements and unread chats.
+      responses:
+        "200":
+          description: unread notification counts
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: object, properties: { count: { type: integer }, todo: { type: integer }, fyi: { type: integer } } } } }
 
   /notifications/{notificationID}/read:
     post:
@@ -1431,7 +1441,7 @@ paths:
           description: product switches
           content:
             application/json:
-              schema: { type: object, properties: { data: { type: object, properties: { products: { $ref: "#/components/schemas/ProductToggles" } } } } }
+              schema: { type: object, properties: { data: { type: object, properties: { products: { $ref: "#/components/schemas/ProductToggles" }, members_can_create_channels: { type: boolean } } } } }
   /admin/overview:
     get:
       tags: [admin]
@@ -1973,7 +1983,10 @@ paths:
   /home:
     get:
       tags: [home]
-      description: The home page of the caller, built from what their role may see.
+      description: >-
+        The home page of the caller, built from what their role may see. attendance.due is "in" or
+        "out" when it is time to clock and they have not; customers lists the deals whose next step
+        is theirs and due today or earlier.
       responses:
         "200": { description: Done }
 
@@ -2093,7 +2106,7 @@ paths:
   /meetings/{meetingID}/mute:
     post:
       tags: [meetings]
-      description: Host only, mute a participant.
+      description: Host or co-host, mute a participant.
       parameters:
         - { name: meetingID, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -2107,7 +2120,7 @@ paths:
   /meetings/{meetingID}/remove:
     post:
       tags: [meetings]
-      description: Host only, remove a participant.
+      description: Host or co-host, remove a participant. They stay out until admitted again or the room empties.
       parameters:
         - { name: meetingID, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -2118,10 +2131,115 @@ paths:
       responses:
         "200": { description: Done }
 
+  /meetings/{meetingID}/rules:
+    patch:
+      tags: [meetings]
+      description: Host or co-host, change the room rules. They apply at once to everyone inside.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { listen_only: { type: boolean }, share_host_only: { type: boolean }, waiting_room: { type: boolean }, locked: { type: boolean } } }
+      responses:
+        "204": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /meetings/{meetingID}/admit:
+    post:
+      tags: [meetings]
+      description: Host or co-host, let in someone who waits or was removed.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { identity: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /meetings/{meetingID}/allow-speak:
+    post:
+      tags: [meetings]
+      description: Host or co-host, give the floor to one person of a listen-only meeting.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { identity: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /meetings/{meetingID}/stop-speak:
+    post:
+      tags: [meetings]
+      description: Host or co-host, take the floor back.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { identity: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /meetings/{meetingID}/add-cohost:
+    post:
+      tags: [meetings]
+      description: The one who started the meeting or a workspace admin, name a co-host.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { identity: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /meetings/{meetingID}/drop-cohost:
+    post:
+      tags: [meetings]
+      description: The one who started the meeting or a workspace admin, end a co-host role.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { identity: { type: string } } }
+      responses:
+        "204": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /meetings/{meetingID}/hand:
+    post:
+      tags: [meetings]
+      description: Raise or lower your own hand.
+      parameters:
+        - { name: meetingID, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { up: { type: boolean } } }
+      responses:
+        "204": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+
   /meetings/{meetingID}/end:
     post:
       tags: [meetings]
-      description: Host only, end the meeting for everyone.
+      description: Host or co-host, end the meeting for everyone.
       parameters:
         - { name: meetingID, in: path, required: true, schema: { type: string } }
       responses:
@@ -3378,6 +3496,524 @@ paths:
           schema: { type: string }
       responses:
         "204": { description: "cancelled" }
+  /crm/me:
+    get:
+      tags: [crm]
+      summary: The caller's sales role, rights, stages and colleagues
+      responses:
+        "200": { description: ok }
+  /crm/summary:
+    get:
+      tags: [crm]
+      summary: Figures for one month
+      parameters:
+        - { in: query, name: month, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+  /crm/search:
+    get:
+      tags: [crm]
+      summary: Find deals by customer, contact or phone
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+  /crm/deals:
+    get:
+      tags: [crm]
+      summary: The board, open deals and recent wins
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}:
+    get:
+      tags: [crm]
+      summary: A deal with its customer, tasks and activity log
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [crm]
+      summary: Change title, value, close date
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer }
+                title: { type: string }
+                value: { type: integer }
+                expected_close: { type: string, format: date }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}/move:
+    post:
+      tags: [crm]
+      summary: Move to a stage, above another card
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, stage_id]
+              properties:
+                version: { type: integer }
+                stage_id: { type: string }
+                before_id: { type: string }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}/lose:
+    post:
+      tags: [crm]
+      summary: Close as not bought
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, reason]
+              properties:
+                version: { type: integer }
+                reason: { type: string }
+                follow_up: { type: string, format: date }
+      responses:
+        "200": { description: ok }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}/reopen:
+    post:
+      tags: [crm]
+      summary: Reopen a closed deal
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer }
+      responses:
+        "200": { description: ok }
+        "409": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}/notes:
+    post:
+      tags: [crm]
+      summary: Write a note and notify the people named in it
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string }
+                mentions: { type: array, items: { type: string } }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}/readers:
+    get:
+      tags: [crm]
+      summary: Colleagues who can be named in a note
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}/files:
+    post:
+      tags: [crm]
+      summary: Attach an uploaded file
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file_id]
+              properties:
+                file_id: { type: string }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}/files/{fileID}:
+    get:
+      tags: [crm]
+      summary: A short-lived link to an attached file
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: path, name: fileID, required: true, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}/calls:
+    post:
+      tags: [crm]
+      summary: Log how a call went
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}/tasks:
+    post:
+      tags: [crm]
+      summary: Plan the next task
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, due_on]
+              properties:
+                title: { type: string }
+                due_on: { type: string, format: date }
+                due_time: { type: string }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /crm/deals/{id}/meetings:
+    post:
+      tags: [crm]
+      summary: Book a calendar meeting for the deal
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /crm/tasks/{id}/done:
+    post:
+      tags: [crm]
+      summary: Finish a task
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/tasks/hand-over:
+    post:
+      tags: [crm]
+      summary: Hand today's tasks to a colleague
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from: { type: string }
+                to: { type: string }
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/phone:
+    get:
+      tags: [crm]
+      summary: Is this phone number already a customer
+      parameters:
+        - { in: query, name: number, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+  /crm/customers:
+    post:
+      tags: [crm]
+      summary: Add a customer with a first deal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                phone: { type: string }
+                contact: { type: string }
+                email: { type: string }
+                address: { type: string }
+                source: { type: string }
+                value: { type: integer }
+                owner_id: { type: string }
+                stage_id: { type: string }
+                force: { type: boolean }
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /crm/customers/{id}:
+    put:
+      tags: [crm]
+      summary: Change a customer
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [crm]
+      summary: Move to the trash for 30 days
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "204": { description: moved }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/customers/{id}/restore:
+    post:
+      tags: [crm]
+      summary: Restore from the trash
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "204": { description: restored }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/customers/{id}/deals:
+    post:
+      tags: [crm]
+      summary: Add another deal
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                value: { type: integer }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/customers/{id}/contacts:
+    post:
+      tags: [crm]
+      summary: Add a contact
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/customers/{id}/contacts/{contactID}:
+    delete:
+      tags: [crm]
+      summary: Remove a contact
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: path, name: contactID, required: true, schema: { type: string } }
+      responses:
+        "204": { description: removed }
+        "404": { $ref: "#/components/responses/Error" }
+  /crm/trash:
+    get:
+      tags: [crm]
+      summary: Deleted customers
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/assign:
+    post:
+      tags: [crm]
+      summary: Give customers to a colleague
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer_ids, owner_id]
+              properties:
+                customer_ids: { type: array, items: { type: string } }
+                owner_id: { type: string }
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/import:
+    post:
+      tags: [crm]
+      summary: Import up to 1000 customers, or preview with dry_run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rows]
+              properties:
+                rows: { type: array, items: { type: object } }
+                owner_id: { type: string }
+                dry_run: { type: boolean }
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /crm/export:
+    get:
+      tags: [crm]
+      summary: Customers as CSV, written to the audit log
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/policy:
+    get:
+      tags: [crm]
+      summary: Sales rules
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [crm]
+      summary: Save the rules, or list whom they affect with dry_run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [policy]
+              properties:
+                policy: { type: object }
+                dry_run: { type: boolean }
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /crm/stages:
+    put:
+      tags: [crm]
+      summary: Save the sales stages
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stages]
+              properties:
+                stages: { type: array, items: { type: object } }
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /crm/stages/template:
+    post:
+      tags: [crm]
+      summary: Start from a company template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [template]
+              properties:
+                template: { type: string, enum: [goods, service] }
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/stages/{id}:
+    delete:
+      tags: [crm]
+      summary: Delete a stage and move its deals
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: query, name: move_to, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /crm/roles:
+    get:
+      tags: [crm]
+      summary: Everyone with their sales role and target
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/roles/{id}:
+    put:
+      tags: [crm]
+      summary: Give or take away a sales role
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: ["", seller, lead, viewer] }
+      responses:
+        "204": { description: saved }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/targets/{id}:
+    put:
+      tags: [crm]
+      summary: Set a monthly target
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [month]
+              properties:
+                month: { type: string }
+                amount: { type: integer }
+      responses:
+        "204": { description: saved }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/explain/{id}:
+    get:
+      tags: [crm]
+      summary: What a person may do and why
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
+  /crm/log:
+    get:
+      tags: [crm]
+      summary: Who changed what
+      responses:
+        "200": { description: ok }
+        "403": { $ref: "#/components/responses/Error" }
 
 components:
   securitySchemes:
@@ -3592,6 +4228,7 @@ components:
         session_ttl_hours: { type: integer, minimum: 0, maximum: 8760, description: "0 = no cap" }
         invite_domains: { type: array, items: { type: string }, description: "empty = any domain" }
         members_can_invite: { type: boolean }
+        members_can_create_channels: { type: boolean, description: "Off: only admins and department heads open channels" }
         guest_allowed: { type: boolean }
     AdminSettings:
       type: object

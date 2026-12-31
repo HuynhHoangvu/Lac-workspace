@@ -81,27 +81,27 @@ export function FormsPage() {
   };
 
   return (
-    <div className="flex h-full flex-col bg-slate-50 overflow-y-auto safe-bottom-nav">
+    <div className="enter flex h-full flex-col bg-slate-50 overflow-y-auto safe-bottom-nav">
       {/* Hero Header */}
-      <div className="rounded-b-[2rem] bg-black px-4 pt-6 pb-7 text-white shadow-md sm:rounded-b-[2.5rem] sm:px-6 sm:pt-7 sm:pb-8">
+      <div className="hero rounded-b-[2rem] bg-black px-4 pt-6 pb-7 text-white shadow-md sm:rounded-b-[2.5rem] sm:px-6 sm:pt-7 sm:pb-8">
         <div className="mx-auto max-w-5xl">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="hero-top flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="hero-more flex items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium tracking-wide uppercase text-white/70">
                   <IconForms className="h-3.5 w-3.5 shrink-0" />
                   Biểu mẫu & Khảo sát
                 </span>
               </div>
               <h1 className="mt-2 text-2xl sm:text-3xl font-light tracking-tight text-white">
-                Biểu mẫu Trực tuyến
+                <span className="sm:hidden">Biểu mẫu</span><span className="hidden sm:inline">Biểu mẫu Trực tuyến</span>
               </h1>
-              <p className="mt-1 text-xs sm:text-sm text-white/60">
+              <p className="hero-more mt-1 text-xs sm:text-sm text-white/60">
                 Tạo biểu mẫu khảo sát, thu thập ý kiến đóng góp và tổng hợp phân tích kết quả tự động.
               </p>
             </div>
 
-            <div className="w-full sm:w-auto sm:shrink-0">
+            <div className="hero-act w-full sm:w-auto sm:shrink-0">
               <button
                 type="button"
                 onClick={() => setBuilderForm("new")}
@@ -116,13 +116,13 @@ export function FormsPage() {
       </div>
 
       {/* Main Content */}
-      <div className="mx-auto -mt-4 w-full max-w-5xl px-4 pb-10 sm:px-6 sm:pb-24">
+      <div className="mx-auto mt-3 w-full max-w-5xl sm:-mt-4 px-4 pb-10 sm:px-6 sm:pb-24">
         {/* Navigation Tabs Bar */}
         <div className="flex flex-col gap-2 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
           <div className="no-scrollbar flex w-full items-center gap-1 overflow-x-auto sm:w-auto">
             {[
-              { id: "all", label: "Tất cả biểu mẫu" },
-              { id: "published", label: "Đang nhận phản hồi" },
+              { id: "all", label: "Tất cả" },
+              { id: "published", label: "Đang nhận" },
               { id: "draft", label: "Bản nháp" },
               { id: "closed", label: "Đã đóng" },
             ].map((t) => (
@@ -130,7 +130,7 @@ export function FormsPage() {
                 type="button"
                 key={t.id}
                 onClick={() => setTab(t.id as TabType)}
-                className={`touch-target-row flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-medium transition-colors motion-reduce:transition-none md:min-h-0 ${
+                className={`touch-target-row flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 sm:px-4 text-xs font-medium transition-colors motion-reduce:transition-none md:min-h-0 ${
                   tab === t.id
                     ? "bg-black text-white"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -154,7 +154,7 @@ export function FormsPage() {
         </div>
 
         {/* Forms Grid */}
-        <div className="mt-5">
+        <div className="mt-3 sm:mt-5">
           {isLoading ? (
             <div className="flex h-48 items-center justify-center rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-400">
               Đang tải danh sách biểu mẫu...
@@ -170,7 +170,7 @@ export function FormsPage() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="enter grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {filteredForms.map((form) => (
                 <div
                   key={form.id}

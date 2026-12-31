@@ -129,12 +129,20 @@ func (s *store) createMessageNotifications(ctx context.Context, tenantID, eventI
 	return out, tx.Commit(ctx)
 }
 
-func (s *store) list(ctx context.Context, tenantID, userID, before string, limit int) ([]Notification, error) {
+// waiting is true for entries that ask the reader to do something.
+const waiting = `(type IN ('calendar.invited', 'meegle.assigned', 'crm.assigned'))`
+
+// live is true for entries whose subject the bell shows from its current state instead (GET /home
+// and the unread chats): there they stay until the work is done, not until the entry was opened.
+const live = `(type IN ('approval.requested', 'approval.overdue', 'approval.escalated', 'attendance.pending', 'attendance.reminder',
+	'crm.task_due', 'announcement') OR event_id LIKE 'conv:%')`
+
+func (s *store) list(ctx context.Context, tenantID, userID, box, before string, limit int) ([]Notification, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT id, tenant_id, user_id, event_id, type, title, body, resource_type, resource_id, data, read_at, created_at
 		FROM notifications
-		WHERE tenant_id=$1 AND user_id=$2 AND ($3='' OR id<$3)
-		ORDER BY id DESC LIMIT $4`, tenantID, userID, before, limit)
+		WHERE tenant_id=$1 AND user_id=$2 AND ($3='' OR id<$3) AND ($5='' OR (NOT `+live+` AND ($5='do') = `+waiting+`))
+		ORDER BY id DESC LIMIT $4`, tenantID, userID, before, limit, box)
 	if err != nil {
 		return nil, err
 	}
@@ -150,10 +158,10 @@ func (s *store) list(ctx context.Context, tenantID, userID, before string, limit
 	return out, rows.Err()
 }
 
-func (s *store) unreadCount(ctx context.Context, tenantID, userID string) (int, error) {
-	var count int
-	err := s.db.QueryRow(ctx, `SELECT count(*) FROM notifications WHERE tenant_id=$1 AND user_id=$2 AND read_at IS NULL`, tenantID, userID).Scan(&count)
-	return count, err
+func (s *store) unreadCount(ctx context.Context, tenantID, userID string) (count, todo, fyi int, err error) {
+	err = s.db.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE `+waiting+`),
+		count(*) FILTER (WHERE NOT `+live+` AND NOT `+waiting+`) FROM notifications WHERE tenant_id=$1 AND user_id=$2 AND read_at IS NULL`, tenantID, userID).Scan(&count, &todo, &fyi)
+	return count, todo, fyi, err
 }
 
 func (s *store) markRead(ctx context.Context, tenantID, userID, notificationID string) error {
