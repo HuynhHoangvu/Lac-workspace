@@ -4,9 +4,9 @@ An all-in-one workplace app for a company: sales, chat, documents, approvals, at
 
 Each person sees a home page made for their role. A seller sees the customers to call today. A manager sees requests to approve. HR sees who is away.
 
-[![Watch the demo video](.github/assets/demo.webp)](.github/assets/demo.mp4)
+[![Watch the demo video](.github/assets/demo.webp)](https://lac.up.railway.app/demo.mp4)
 
-**[Watch the full demo](.github/assets/demo.mp4)** (9 minutes, captions in Vietnamese). It is recorded from the running app: every scene is also an automated check, 75 in total.
+**[Watch the full demo](https://lac.up.railway.app/demo.mp4)** (9 minutes, captions in Vietnamese). It is recorded from the running app: every scene is also an automated check, 75 in total.
 
 **[Open the live demo](https://lac.up.railway.app)**
 
