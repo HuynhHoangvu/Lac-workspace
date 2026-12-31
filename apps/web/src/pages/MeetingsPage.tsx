@@ -16,7 +16,7 @@ import { useActiveWorkspace } from "../lib/activeWorkspace";
 import { useAuth } from "../lib/auth";
 import { useOccurrences, type Occurrence } from "../lib/calendar";
 import { useHostAction, useMeetingRoom, useMeetingRules, useMeetingToken, useRaiseHand, openRoom, type HostAction, type MeetingToken } from "../lib/meetings";
-import { PeerRoom } from "../lib/peerRoom";
+import { DEVICES, PeerRoom } from "../lib/peerRoom";
 import { HostPanel } from "../components/meetings/HostPanel";
 import { useMembers } from "../lib/workspaceAdmin";
 import { EventForm } from "../components/calendar/EventModals";
@@ -27,7 +27,7 @@ import { toast } from "sonner";
 
 type Active = { id: string; title: string };
 type PeerLink = "ok" | "connecting" | "failed";
-type Join = { mic: boolean; cam: boolean; tok: MeetingToken };
+type Join = { mic: boolean; cam: boolean; tok: MeetingToken; media?: Promise<MediaStream | undefined> };
 
 const pill = (on: boolean) =>
   `touch-target-row inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium md:min-h-0 ${
@@ -93,20 +93,17 @@ function Lobby({ meeting, onJoin, onBack }: { meeting: Active; onJoin: (j: Join)
   const [cam, setCam] = useState(true);
   const [deviceErr, setDeviceErr] = useState(false);
 
+  const media = useRef<Promise<MediaStream | undefined>>();
+  const kept = useRef(false); // the room goes on with these tracks
+
   useEffect(() => {
-    let s: MediaStream | null = null;
     let cancelled = false;
-    navigator.mediaDevices
-      ?.getUserMedia({ video: true, audio: true })
-      .then((ms) => {
-        if (cancelled) return ms.getTracks().forEach((t) => t.stop());
-        s = ms;
-        setStream(ms);
-      })
-      .catch(() => setDeviceErr(true));
+    const opening = navigator.mediaDevices?.getUserMedia(DEVICES).catch(() => void setDeviceErr(true));
+    media.current = opening as Promise<MediaStream | undefined> | undefined;
+    void media.current?.then((ms) => ms && !cancelled && setStream(ms));
     return () => {
       cancelled = true;
-      s?.getTracks().forEach((t) => t.stop());
+      if (!kept.current) void media.current?.then((ms) => ms?.getTracks().forEach((t) => t.stop()));
     };
   }, []);
   useEffect(() => {
@@ -122,8 +119,11 @@ function Lobby({ meeting, onJoin, onBack }: { meeting: Active; onJoin: (j: Join)
     askToken(meeting.id, {
       onSuccess: (tok) => {
         if (tok.waiting) return setWaiting(true);
-        stream?.getTracks().forEach((t) => t.stop()); // the room opens its own tracks
-        onJoin({ mic, cam, tok });
+        kept.current = tok.built_in;
+        const off = (ms?: MediaStream) => ms?.getTracks().forEach((t) => (!tok.built_in || !(t.kind === "audio" ? mic : cam)) && t.stop());
+        off(stream ?? undefined); // LiveKit opens its own tracks; the built-in room keeps the ones that are on
+        if (!stream) void media.current?.then(off);
+        onJoin({ mic, cam, tok, media: tok.built_in ? media.current : undefined });
       },
       onError: (e) => {
         setWaiting(false);
@@ -223,7 +223,7 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
     (async () => {
       try {
         const tok = join.tok;
-        const r = tok.built_in ? (new PeerRoom(meeting.id, tok) as unknown as Room) : new Room({ adaptiveStream: true, dynacast: true });
+        const r = tok.built_in ? (new PeerRoom(meeting.id, tok, join.media) as unknown as Room) : new Room({ adaptiveStream: true, dynacast: true });
         activeRoom = r;
         const refresh = () => {
           if (cancelled) return;
@@ -264,6 +264,10 @@ function MeetingRoom({ meeting, join, onLeave }: { meeting: Active; join: Join; 
           if (pub.source === Track.Source.Microphone) setMicOn(false);
           if (pub.source === Track.Source.Camera) setCamOn(false);
           if (pub.source === Track.Source.ScreenShare) setSharingScreen(false);
+        });
+        r.on(RoomEvent.LocalTrackPublished, (pub) => {
+          if (pub.source === Track.Source.Microphone) setMicOn(true);
+          if (pub.source === Track.Source.Camera) setCamOn(true);
         });
         r.on(RoomEvent.Disconnected, (reason) => {
           if (cancelled) return;

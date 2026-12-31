@@ -81,13 +81,19 @@ class LocalPeer extends PeerParticipant {
   setScreenShareEnabled = (on: boolean) => this.room.send(SCREEN, on);
 }
 
+/** What the camera and mic are opened with, on the waiting screen and in the room. */
+export const DEVICES = {
+  audio: { echoCancellation: true, noiseSuppression: true },
+  video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { max: 24 } },
+};
+
 const capture = async (line: number): Promise<MediaStreamTrack> => {
   const m = navigator.mediaDevices;
   const s =
     line === MIC
-      ? await m.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      ? await m.getUserMedia({ audio: DEVICES.audio })
       : line === CAM
-        ? await m.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { max: 24 } } })
+        ? await m.getUserMedia({ video: DEVICES.video })
         : await m.getDisplayMedia({ video: { frameRate: { max: 15 } } });
   return s.getTracks()[0];
 };
@@ -254,7 +260,8 @@ export class PeerRoom extends Emitter {
   private ticker?: Worker;
   private talk = 0;
 
-  constructor(private meetingId: string, public tok: MeetingToken) {
+  /** `media` is what the waiting screen has open (or is opening): used as is, closing and reopening a camera can lose it. */
+  constructor(private meetingId: string, public tok: MeetingToken, private media?: Promise<MediaStream | undefined>) {
     super();
     this.localParticipant = new LocalPeer(this, tok);
   }
@@ -346,7 +353,10 @@ export class PeerRoom extends Emitter {
     const same = p.permissions.canPublish === me.can_speak && p.permissions.canPublishSources.length === src.length;
     if (same) return;
     p.permissions = { canPublish: me.can_speak, canPublishSources: src };
-    if (!me.can_speak) for (const i of [MIC, CAM]) void this.send(i, false);
+    if (!me.can_speak) {
+      for (const i of [MIC, CAM]) void this.send(i, false);
+      this.drop();
+    }
     if (!share) void this.send(SCREEN, false);
     this.emit(RoomEvent.ParticipantPermissionsChanged, undefined, p);
   }
@@ -369,9 +379,9 @@ export class PeerRoom extends Emitter {
     if (on) {
       const p = this.localParticipant.permissions;
       if (!p.canPublish || (line === SCREEN && !p.canPublishSources.includes(3))) throw new Error("not allowed");
-      const t = await capture(line);
+      const t = (await this.ready(line)) ?? (await capture(line));
       if (this.closed || this.mine[line]) return t.stop();
-      t.onended = () => this.mine[line] === t && void this.send(line, false); // "stop sharing", or unplugged
+      t.onended = () => void this.lost(line, t);
       this.mine[line] = t;
     } else {
       this.mine[line]?.stop();
@@ -380,6 +390,27 @@ export class PeerRoom extends Emitter {
     this.localParticipant.show(this.mine, this.mine.map(Boolean) as On);
     this.emit(on ? RoomEvent.LocalTrackPublished : RoomEvent.LocalTrackUnpublished, { source: LINES[line].source }, this.localParticipant);
     await Promise.all([...this.links.values()].map((l) => l.update()));
+  }
+
+  private async ready(line: number) {
+    if (line === SCREEN) return;
+    const s = await this.media;
+    const t = (line === MIC ? s?.getAudioTracks() : s?.getVideoTracks())?.find((x) => x.readyState === "live");
+    if (t) s?.removeTrack(t);
+    return t;
+  }
+  /** Lets go of what the waiting screen opened and the room has not used. */
+  private drop() {
+    void this.media?.then((s) => s?.getTracks().forEach((t) => t.stop()));
+  }
+
+  /** A device stopped by itself. "Stop sharing" is meant; a camera or mic gets another try, a laptop waking up needs it. */
+  private async lost(line: number, t: MediaStreamTrack) {
+    if (this.mine[line] !== t) return;
+    await this.send(line, false);
+    if (line === SCREEN) return;
+    await new Promise((done) => setTimeout(done, 1000));
+    if (!this.closed) await this.send(line, true).catch(() => {}); // the button shows it is off
   }
 
   private stop(why: Exclude<Alive["gone"], "">) {
@@ -399,6 +430,7 @@ export class PeerRoom extends Emitter {
     this.links.clear();
     this.mine.forEach((t) => t?.stop());
     this.mine = [null, null, null];
+    this.drop();
   }
 
   private onHide = () => void this.post("leave", {}, { keepalive: true }).catch(() => {});
