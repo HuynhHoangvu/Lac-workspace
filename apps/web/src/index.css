@@ -43,7 +43,7 @@ body {
 .slate-hero p { position: relative; z-index: 1; margin-top: 9px; color: #777; font-size: 11px; letter-spacing: .03em; animation: slate-reveal .7s .48s cubic-bezier(.16,1,.3,1) both; }
 .slate-form-wrap { position: relative; z-index: 2; display: flex; flex: 1; flex-direction: column; padding: 22px 36px 25px; }
 .slate-form-wrap h1 { margin: 0; font-size: 27px; font-weight: 650; letter-spacing: -.04em; }
-.slate-welcome { margin: 5px 0 23px; color: #999; font-size: 12px; }
+.slate-welcome { margin: 5px 0 16px; color: #767676; font-size: 12px; }
 .slate-reveal { animation: slate-reveal .68s cubic-bezier(.16,1,.3,1) both; }
 .slate-delay-1 { animation-delay: .58s; } .slate-delay-2 { animation-delay: .67s; } .slate-delay-3 { animation-delay: .76s; } .slate-delay-4 { animation-delay: .85s; } .slate-delay-5 { animation-delay: .94s; } .slate-delay-6 { animation-delay: 1.03s; } .slate-delay-7 { animation-delay: 1.12s; }
 .slate-form { display: grid; gap: 16px; }
@@ -56,19 +56,19 @@ body {
 .slate-password button { position: absolute; right: 8px; top: 7px; display: grid; width: 31px; height: 31px; place-items: center; border: 0; background: transparent; color: #aaa; cursor: pointer; transition: color .2s, transform .2s; }
 .slate-password button:hover { color: #222; transform: scale(1.08); }
 .slate-password svg { width: 17px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
-.slate-options { display: flex; align-items: center; justify-content: space-between; margin-top: -5px; font-size: 10px; }
+.slate-options { display: flex; align-items: center; justify-content: space-between; margin-top: -5px; font-size: 12px; }
 .slate-options a, .slate-signup a { color: #111; font-weight: 650; text-decoration: none; }
 .slate-options a:hover, .slate-signup a:hover { text-decoration: underline; }
-.slate-remember { display: flex; align-items: center; gap: 6px; color: #888; }
+.slate-remember { display: flex; align-items: center; gap: 6px; color: #666; }
 .slate-remember input { width: 13px; height: 13px; accent-color: #111; }
-.slate-remember span { margin: 0 !important; color: #888 !important; font-weight: 400 !important; }
+.slate-remember span { margin: 0 !important; color: #666 !important; font-weight: 400 !important; }
 .slate-error { margin: -5px 0; color: #c73535; font-size: 11px; }
 .slate-submit { display: grid; height: 44px; place-items: center; border: none; border-radius: 999px; background: #111; color: white; font-size: 12px; font-weight: 600; cursor: pointer; transition: transform .22s cubic-bezier(.16,1,.3,1), background .22s, box-shadow .22s; }
 .slate-submit:hover { background: #2a2a2a; transform: translateY(-2px); box-shadow: 0 9px 20px rgba(0,0,0,.18); }
 .slate-submit:active { transform: scale(.985); box-shadow: none; }
 .slate-submit:disabled { cursor: wait; opacity: .7; }
 .slate-spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.35); border-top-color: white; border-radius: 50%; animation: slate-spin .7s linear infinite; }
-.slate-divider { display: flex; align-items: center; gap: 12px; margin: 23px 0 16px; color: #aaa; font-size: 9px; }
+.slate-divider { display: flex; align-items: center; gap: 12px; margin: 23px 0 16px; color: #767676; font-size: 11px; }
 .slate-divider::before, .slate-divider::after { content: ""; height: 1px; flex: 1; background: #e7e7e4; }
 .slate-socials { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .slate-socials:has(> :only-child) { grid-template-columns: 1fr; }
@@ -85,7 +85,7 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
 .slate-social svg { width: 17px; height: 17px; }
 .slate-social.facebook { border: 0; background: #1877f2; color: white; font-size: 21px; font-family: Arial, sans-serif; font-weight: 700; padding-top: 3px; }
 .slate-social.apple svg { width: 18px; height: 18px; }
-.slate-signup { margin: auto 0 0; padding-top: 22px; text-align: center; color: #aaa; font-size: 10px; }
+.slate-signup { margin: auto 0 0; padding-top: 22px; text-align: center; color: #767676; font-size: 12px; }
 
 @media (max-width: 520px) { .slate-login { padding: 0; background: #f8f8f6; } .slate-card { width: 100%; min-height: 100dvh; border: 0; border-radius: 0; box-shadow: none; } .slate-hero { height: 205px; flex-basis: 205px; padding: 46px 30px; } .slate-form-wrap { padding: 20px 30px 24px; } }
 @media (max-height: 700px) and (min-width: 521px) { .slate-card { min-height: 640px; } .slate-hero { height: 165px; flex-basis: 165px; padding-top: 35px; } .slate-form-wrap { padding-top: 10px; } .slate-welcome { margin-bottom: 12px; } .slate-form { gap: 10px; } .slate-divider { margin: 14px 0 10px; } }
@@ -94,44 +94,43 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
 /* LẠC login intro: the black cover starts full-size, then lifts to reveal the form. */
 @keyframes lac-cover-lift-desktop {
   0%, 18% { height: 100%; border-radius: 0; }
-  100% { height: 180px; border-radius: 0 0 50% 50% / 0 0 30% 30%; }
+  100% { height: 96px; border-radius: 0 0 50% 50% / 0 0 30% 30%; }
 }
 
 @keyframes lac-brand-dock-desktop {
   0%, 18% { top: 46%; left: 50%; transform: translate(-50%, -50%); font-size: 48px; letter-spacing: .48em; }
-  100% { top: 31px; left: 54px; transform: translate(0, 0); font-size: 34px; letter-spacing: .38em; }
+  100% { top: 14px; left: 32px; transform: translate(0, 0); font-size: 26px; letter-spacing: .38em; }
 }
 
 @keyframes lac-tagline-dock-desktop {
   0%, 20% { top: 55%; left: 50%; opacity: 0; transform: translateX(-50%) translateY(10px); }
   35% { opacity: .65; }
   66% { opacity: 0; }
-  100% { top: 85px; left: 54px; opacity: 1; transform: none; }
+  100% { top: 53px; left: 32px; opacity: 1; transform: none; }
 }
 
 @keyframes lac-cover-lift-mobile {
   0%, 14% { height: 100%; border-radius: 0; }
-  100% { height: 215px; border-radius: 0 0 52% 52% / 0 0 22% 22%; }
+  100% { height: 104px; border-radius: 0 0 52% 52% / 0 0 22% 22%; }
 }
 
 @keyframes lac-brand-dock-mobile {
   0%, 14% { top: 45%; left: 50%; transform: translate(-50%, -50%); font-size: 38px; letter-spacing: .45em; }
-  100% { top: 45px; left: 30px; transform: none; font-size: 22px; letter-spacing: .34em; }
+  100% { top: 20px; left: 24px; transform: none; font-size: 22px; letter-spacing: .34em; }
 }
 
 @keyframes lac-tagline-dock-mobile {
   0%, 16% { top: 54%; left: 50%; opacity: 0; transform: translateX(-50%); }
   34% { opacity: .6; }
   64% { opacity: 0; }
-  100% { top: 82px; left: 30px; opacity: 1; transform: none; }
+  100% { top: 54px; left: 24px; opacity: 1; transform: none; }
 }
 
 @media (min-width: 768px) {
   .slate-login { padding: 0; background: #f8f8f6; }
   .slate-card {
     width: 100%;
-    height: 100dvh;
-    min-height: 680px;
+    min-height: 100dvh; /* grows with the form: a fixed height cut off the last buttons on low screens */
     display: block;
     border: 0;
     border-radius: 0;
@@ -174,19 +173,19 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
   }
   .slate-form-wrap {
     width: min(560px, calc(100vw - 64px));
-    min-height: 100%;
+    min-height: 100dvh;
     margin: 0 auto;
-    padding: 218px 28px 28px;
+    padding: 116px 28px 16px;
     justify-content: center;
   }
   .slate-form-wrap > div:first-child { width: 100%; }
-  .slate-form-wrap h1 { font-size: 30px; }
-  .slate-welcome { margin-bottom: 16px; }
+  .slate-form-wrap h1 { font-size: 26px; line-height: 32px; }
+  .slate-welcome { margin-bottom: 12px; }
   .slate-form { width: 100%; gap: 13px; }
   .slate-form input { height: 43px; }
   .slate-submit { height: 43px; }
-  .slate-divider { margin: 16px 0 12px; }
-  .slate-signup { margin-top: 16px; padding-top: 0; }
+  .slate-divider { margin: 12px 0 8px; }
+  .slate-signup { margin-top: 8px; padding-top: 0; }
   .slate-delay-1 { animation-delay: 1.00s; }
   .slate-delay-2 { animation-delay: 1.05s; }
   .slate-delay-3 { animation-delay: 1.10s; }
@@ -222,7 +221,7 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
     margin: 0;
     animation: lac-tagline-dock-mobile 1.2s .2s cubic-bezier(.76, 0, .24, 1) both;
   }
-  .slate-form-wrap { min-height: 100dvh; padding: 265px 30px 24px; }
+  .slate-form-wrap { min-height: 100dvh; padding: 124px 24px 16px; }
   .slate-delay-1 { animation-delay: 1.00s; }
   .slate-delay-2 { animation-delay: 1.05s; }
   .slate-delay-3 { animation-delay: 1.10s; }
@@ -251,9 +250,9 @@ a.slate-social:hover { transform: translateY(-3px) scale(1.04); box-shadow: 0 7p
 
 @media (prefers-reduced-motion: reduce) {
   .slate-hero, .slate-brand, .slate-hero p { animation-duration: 1ms !important; animation-delay: 0s !important; }
-  .slate-hero { height: 168px; border-radius: 32px 32px 52% 52% / 32px 32px 25% 25%; }
-  .slate-brand { top: 31px; left: 54px; transform: none; font-size: 34px; letter-spacing: .38em; }
-  .slate-hero p { top: 85px; left: 54px; opacity: 1; transform: none; }
+  .slate-hero { height: 96px; border-radius: 0 0 50% 50% / 0 0 30% 30%; }
+  .slate-brand { top: 14px; left: 32px; transform: none; font-size: 26px; letter-spacing: .38em; }
+  .slate-hero p { top: 53px; left: 32px; opacity: 1; transform: none; }
   .slate-reveal { opacity: 1; transform: none; }
 }
 

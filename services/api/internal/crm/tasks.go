@@ -385,6 +385,42 @@ func (s *Service) tellAssigned(ctx context.Context, owner *string, n int, dealID
 		fmt.Sprintf("%s giao cho bạn %d khách", s.name(ctx, me), n), "Mở để xem việc tiếp theo.", dealID, false)
 }
 
+// tellWon lets the people who answer for the seller (their lead, administrators) know about a closed
+// deal. One note per deal and day, so undoing and closing again does not ring twice.
+func (s *Service) tellWon(ctx context.Context, d Deal) {
+	tid, me := reqctx.TenantID(ctx), reqctx.UserID(ctx)
+	p, err := s.policy(ctx, tid)
+	if err != nil {
+		return
+	}
+	ids, err := s.members(ctx, tid)
+	if err != nil {
+		slog.ErrorContext(ctx, "crm: who to tell about a won deal", "err", err)
+		return
+	}
+	for _, uid := range ids {
+		if uid == me {
+			continue
+		}
+		if a, err := s.accessOf(ctx, tid, uid, p); err != nil || !a.leads() || !a.canEdit(d.OwnerID) {
+			continue
+		}
+		s.tell(ctx, tid, uid, "crm.won:"+d.ID+":"+s.today(), "crm.won",
+			fmt.Sprintf("%s vừa chốt %s", d.OwnerName, d.Customer), "Thêm "+millions(d.Value)+" vào doanh số tháng này.", d.ID, false)
+	}
+}
+
+// millions writes 150000000 as "150 triệu" and 1500000 as "1,5 triệu"; smaller sums stay in đồng.
+func millions(v int64) string {
+	if v < 1_000_000 {
+		return fmt.Sprintf("%d đồng", v)
+	}
+	if tenth := v % 1_000_000 / 100_000; tenth != 0 {
+		return fmt.Sprintf("%d,%d triệu", v/1_000_000, tenth)
+	}
+	return fmt.Sprintf("%d triệu", v/1_000_000)
+}
+
 // Run reminds people of their tasks and empties the trash, until ctx ends.
 func (s *Service) Run(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)

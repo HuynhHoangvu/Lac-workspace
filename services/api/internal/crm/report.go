@@ -2,6 +2,7 @@ package crm
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -39,6 +40,8 @@ type Summary struct {
 	Won        int64       `json:"won"`
 	WonCount   int         `json:"won_count"`
 	WonBefore  int64       `json:"won_before"` // the month before, up to the same day
+	WonToday   int64       `json:"won_today"`
+	RecentWon  []Deal      `json:"recent_won"` // this month's latest closed deals, newest first
 	Target     int64       `json:"target"`
 	Open       int         `json:"open"`
 	OpenValue  int64       `json:"open_value"`
@@ -96,9 +99,10 @@ func (s *Service) Summary(ctx context.Context, month string) (Summary, error) {
 		COALESCE(sum(d.value) FILTER (WHERE d.won_at IS NULL AND d.lost_at IS NULL), 0)::bigint,
 		count(*) FILTER (WHERE d.won_at IS NULL AND d.lost_at IS NULL AND d.last_activity_at < now() - make_interval(days => $8)),
 		COALESCE(sum(d.value) FILTER (WHERE d.won_at IS NULL AND d.lost_at IS NULL AND d.last_activity_at < now() - make_interval(days => $8)), 0)::bigint,
-		count(*) FILTER (WHERE d.lost_at >= $4 AND d.lost_at < $5)`+from1+mine,
-		tid, all, ids, from, to, prev, prevTo, a.Policy.IdleDays).
-		Scan(&r.Won, &r.WonCount, &r.WonBefore, &r.Open, &r.OpenValue, &r.Idle, &r.IdleValue, &r.Lost)
+		count(*) FILTER (WHERE d.lost_at >= $4 AND d.lost_at < $5),
+		COALESCE(sum(d.value) FILTER (WHERE d.won_at >= $9), 0)::bigint`+from1+mine,
+		tid, all, ids, from, to, prev, prevTo, a.Policy.IdleDays, time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, vn)).
+		Scan(&r.Won, &r.WonCount, &r.WonBefore, &r.Open, &r.OpenValue, &r.Idle, &r.IdleValue, &r.Lost, &r.WonToday)
 	if err != nil {
 		return r, apperr.Internal.WithCause(err)
 	}
@@ -140,6 +144,9 @@ func (s *Service) Summary(ctx context.Context, month string) (Summary, error) {
 		r.Target += p.Target
 	}
 	if r.BigLost, err = s.queryDeals(ctx, s.db, a, ` AND ($6 OR d.owner_id = ANY($7)) AND d.lost_at >= $8 AND d.lost_at < $9 ORDER BY d.value DESC LIMIT 5`, all, ids, from, to); err != nil {
+		return r, err
+	}
+	if r.RecentWon, err = s.queryDeals(ctx, s.db, a, ` AND ($6 OR d.owner_id = ANY($7)) AND d.won_at >= $8 AND d.won_at < $9 ORDER BY d.won_at DESC LIMIT 5`, all, ids, from, to); err != nil {
 		return r, err
 	}
 	r.Stuck, err = s.queryDeals(ctx, s.db, a, ` AND ($6 OR d.owner_id = ANY($7)) AND d.won_at IS NULL AND d.lost_at IS NULL ORDER BY d.last_activity_at LIMIT 5`, all, ids)

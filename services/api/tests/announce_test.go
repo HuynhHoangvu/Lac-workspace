@@ -150,6 +150,11 @@ func TestIntegrationLiveChanges(t *testing.T) {
 		"form_data": map[string]any{"leave_type": "Nghỉ phép năm", "start_date": "2027-03-01", "end_date": "2027-03-01", "reason": "x"}})
 	await(aSock, "approval")
 
+	// Alice is not in Bob's project but, as an administrator, may have it open.
+	prj := dataMap(want(t, bob, 201, "POST", "/meegle/projects", map[string]any{"name": "P", "key": "P"}))["id"].(string)
+	want(t, bob, 201, "POST", "/meegle/projects/"+prj+"/tasks", map[string]any{"title": "T"})
+	await(aSock, "meegle")
+
 	day := time.Now().AddDate(0, 0, 2)
 	want(t, alice, 201, "POST", "/calendar/events", map[string]any{"title": "Họp", "start": day, "end": day.Add(time.Hour),
 		"timezone": "Asia/Ho_Chi_Minh", "attendee_ids": []string{bobID}})

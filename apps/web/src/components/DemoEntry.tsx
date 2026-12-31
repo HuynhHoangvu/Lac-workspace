@@ -5,8 +5,8 @@ import { useEnterDemo, useProviders, type DemoRole } from "../lib/auth";
 
 const ROLES: { role: DemoRole; label: string }[] = [
   { role: "owner", label: "Giám đốc" },
-  { role: "lead", label: "Trưởng nhóm bán hàng" },
-  { role: "seller", label: "Nhân viên bán hàng" },
+  { role: "lead", label: "Trưởng nhóm" },
+  { role: "seller", label: "Bán hàng" },
   { role: "hr", label: "Nhân sự" },
 ];
 
@@ -18,9 +18,9 @@ export function DemoEntry() {
   if (!data?.demo) return null;
   const title = "Xem thử ngay, không cần tài khoản:";
   return (
-    <section aria-label={title} className="slate-reveal slate-delay-6 mt-4">
-      <p className="mb-2 text-xs font-medium text-slate-600">{title}</p>
-      <div className="grid grid-cols-2 gap-2">
+    <section aria-label={title} className="slate-reveal slate-delay-6 mt-3">
+      <p className="mb-1.5 text-xs font-medium text-slate-600">{title}</p>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
         {ROLES.map(({ role, label }) => (
           <button
             key={role}

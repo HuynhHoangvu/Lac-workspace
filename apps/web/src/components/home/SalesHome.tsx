@@ -12,19 +12,19 @@ import { useHome, type Home } from "../../lib/home";
 import { Button } from "../admin/ui";
 import { CrmDialogs } from "../crm/dialogs";
 import { Thread } from "../crm/Thread";
-import { Lost, Stuck, Team, versus } from "../crm/report";
+import { JustWon, Lost, Stuck, Team, versus } from "../crm/report";
 import { Box, CallButton, DealRow, DueTag, Funnel, LineItem, Meter, NoteBox, StageBar, StageTag, ZaloButton, stageVar } from "../crm/ui";
 import { CountUp, ListSkeleton, LiveList, useMediaQuery } from "../motion";
 
 export type Duty = "seller" | "lead" | "director";
 
-function Fig({ label, value, format, sub, to, part, whole }: { label: string; value: number; format?: (v: number) => string; sub: string; to: string; part?: number; whole?: number }) {
+function Fig({ label, value, format, sub, up, to, part, whole }: { label: string; value: number; format?: (v: number) => string; sub: string; up?: number; to: string; part?: number; whole?: number }) {
   return (
     <Link to={to} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] content-start items-baseline gap-x-1.5 border-l-2 border-white/25 pl-2.5 md:block md:pl-3 transition-colors hover:border-white">
       <span className="col-span-2 block text-[11px] leading-4 text-white/70 md:text-xs">{label}</span>
       <b className="block text-[17px] font-semibold leading-6 md:text-xl tracking-tight"><CountUp value={value} once={`home-${label}`} format={format} /></b>
       {!!whole && <span className="order-last col-span-2 mt-0.5 block md:my-1"><Meter dark part={part ?? 0} whole={whole} /></span>}
-      <small className="block truncate text-[11px] text-white/70 md:text-xs">{sub}</small>
+      <small className="block truncate text-[11px] text-white/70 md:text-xs">{!!up && <b className="font-semibold text-emerald-300">+{money(up)} hôm nay</b>}<span className={up ? "hidden md:inline" : undefined}>{!!up && ", "}{sub}</span></small>
     </Link>
   );
 }
@@ -55,7 +55,7 @@ export function useSalesHero(duty: Duty | null, me: Me | undefined): { line: str
       line: todo ? `${todo} việc cần làm hôm nay` : "hôm nay không có việc tới hạn",
       figures: (
         <>
-          <Fig label="Đã chốt tháng này" value={p?.won ?? 0} format={money} sub={p?.target ? `mục tiêu ${money(p.target)}` : "chưa đặt mục tiêu"} to="/crm/report" part={p?.won} whole={p?.target} />
+          <Fig label="Đã chốt tháng này" value={p?.won ?? 0} format={money} sub={p?.target ? `mục tiêu ${money(p.target)}` : "chưa đặt mục tiêu"} up={s.won_today} to="/crm/report" part={p?.won} whole={p?.target} />
           <Fig label="Đang theo" value={open.reduce((a, d) => a + d.value, 0)} format={money} sub={`${open.length} khách`} to="/crm" />
           <Fig label="Hôm nay" value={n("today")} sub="việc tới hạn" to="/crm?due=today" />
           <Fig label="Quá hạn" value={n("late")} sub={n("late") ? "làm trước nhé" : "không có"} to="/crm?due=late" />
@@ -65,7 +65,7 @@ export function useSalesHero(duty: Duty | null, me: Me | undefined): { line: str
   }
   const late = s.people.reduce((a, p) => a + p.overdue, 0);
   const wait = (h?.approvals?.count ?? 0) + (duty === "lead" ? toHand(s.people, h).length + (s.unassigned ? 1 : 0) : 0);
-  const won = <Fig label={duty === "lead" ? "Đội đã chốt" : "Đã chốt tháng này"} value={s.won} format={money} sub={s.target ? `mục tiêu ${money(s.target)}` : "chưa đặt mục tiêu"} to="/crm/report" part={s.won} whole={s.target} />;
+  const won = <Fig label={duty === "lead" ? "Đội đã chốt" : "Đã chốt tháng này"} value={s.won} format={money} sub={s.target ? `mục tiêu ${money(s.target)}` : "chưa đặt mục tiêu"} up={s.won_today} to="/crm/report" part={s.won} whole={s.target} />;
   const open = <Fig label="Đang chờ chốt" value={s.open_value} format={money} sub={`${s.open} cơ hội`} to="/crm" />;
   return {
     line: wait ? (duty === "lead" ? `${wait} việc chờ bạn` : `cần bạn quyết ${wait} việc`) : "không có gì chờ bạn",
@@ -257,6 +257,7 @@ function Boss({ me, duty }: { me: Me; duty: Duty }) {
             <LineItem title={`${s.unassigned} khách mới chưa ai nhận`} sub="Xem ai đang ít khách rồi giao" right={<Link to="/crm?owner=none&view=list" className="touch-target-row inline-flex shrink-0 items-center rounded-lg bg-slate-900 px-3 text-xs font-medium text-white md:h-8 md:min-h-0">Chia khách</Link>} />
           )}
         </Box>
+        <JustWon deals={s.recent_won} />
         <Team people={s.people} away={teammates(h)} title={lead ? "Đội của tôi" : "Từng người tháng này"} />
         {!lead && <Lost sum={s} />}
       </div>

@@ -55,6 +55,23 @@ export function Stuck({ deals, me, title = "Kẹt lâu nhất", count = 5 }: { d
   );
 }
 
+/** The latest closed deals, so a figure that moved explains itself, also days later. */
+export function JustWon({ deals }: { deals: Deal[] }) {
+  if (!deals.length) return null;
+  const when = (at: string) => {
+    const d = new Date(at);
+    const time = d.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+    return d.toDateString() === new Date().toDateString() ? `hôm nay ${time}` : d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" }).replace("-", "/");
+  };
+  return (
+    <Box title="Vừa chốt">
+      {deals.slice(0, 3).map((d) => (
+        <LineItem key={d.id} to={`/crm/deals/${d.id}`} title={d.customer} sub={`${d.owner_name}, ${d.won_at ? when(d.won_at) : ""}`} right={<b className="text-[13px] tabular-nums text-emerald-700">+{money(d.value)}</b>} />
+      ))}
+    </Box>
+  );
+}
+
 export function Lost({ sum }: { sum: Summary }) {
   const top = Math.max(1, ...sum.reasons.map((r) => r.count));
   return (

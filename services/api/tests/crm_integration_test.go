@@ -192,6 +192,19 @@ func TestIntegrationCRMDealFlow(t *testing.T) {
 	if sum["won"].(float64) != 45000000 || sum["won_count"].(float64) != 1 {
 		t.Fatalf("summary %v", sum)
 	}
+	// The people who answer for the seller hear about it and see what today added; colleagues do not.
+	for name, c := range map[string]*client{"lead": s.lead, "owner": s.alice} {
+		sum := dataMap(want(t, c, 200, "GET", "/crm/summary", nil))
+		if recent := sum["recent_won"].([]any); sum["won_today"].(float64) != 45000000 || len(recent) != 1 || recent[0].(map[string]any)["id"] != d["id"] {
+			t.Fatalf("%s: today %v, recent %v", name, sum["won_today"], recent)
+		}
+		if n := bell(t, c, "", "crm.won"); n != 1 {
+			t.Fatalf("%s got %d notes about the won deal", name, n)
+		}
+	}
+	if bell(t, s.an, "", "crm.won")+bell(t, s.binh, "", "crm.won") != 0 {
+		t.Fatal("a seller was told about the won deal")
+	}
 	d = dataMap(want(t, s.an, 200, "POST", path+"/move", map[string]any{"version": d["version"], "stage_id": s.stage(3)}))
 	if d["won_at"] != nil {
 		t.Fatal("still won after moving back")

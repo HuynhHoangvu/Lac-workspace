@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { IconDownload, IconShield } from "../components/Icons";
-import { EmptyState, ListSkeleton, Modal } from "../components/motion";
+import { ListSkeleton, Modal } from "../components/motion";
 import { ApiError } from "../lib/api";
 import {
   useAuth,
@@ -19,12 +19,14 @@ import {
 } from "../lib/twofa";
 import { toast } from "sonner";
 
-function Card({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+function Card({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-      <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-      <p className="mt-1 text-xs leading-5 text-slate-500">{description}</p>
-      <div className="mt-4 sm:mt-5">{children}</div>
+    <section className="rounded-xl border border-slate-200 bg-white p-4">
+      <h2 className="text-sm font-semibold text-slate-900">
+        {title}
+        {hint && <span className="ml-2 text-xs font-normal text-slate-500">{hint}</span>}
+      </h2>
+      <div className="mt-3">{children}</div>
     </section>
   );
 }
@@ -151,10 +153,7 @@ function TwoFactorCard() {
   };
 
   return (
-    <Card
-      title="Xác thực hai lớp"
-      description="Bảo vệ tài khoản bằng mã xác thực 6 số (TOTP) từ ứng dụng xác thực khi đăng nhập."
-    >
+    <Card title="Xác thực hai lớp">
       {statusLoading ? (
         <ListSkeleton rows={1} showAvatar={false} lines={2} />
       ) : statusError || !status ? (
@@ -170,14 +169,13 @@ function TwoFactorCard() {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex flex-col gap-3 rounded-xl border border-black/10 bg-neutral-50/70 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-            <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-black/10 bg-white text-black">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-black sm:flex">
                 <IconShield className="h-5 w-5" />
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-black">Trạng thái 2FA</span>
                   {status.enabled ? (
                     <span className="inline-flex items-center rounded-full bg-black px-2.5 py-0.5 text-[11px] font-semibold text-white">
                       Đang bật
@@ -192,12 +190,12 @@ function TwoFactorCard() {
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-xs text-neutral-500">
+                <p className="mt-1 text-xs text-neutral-600">
                   {status.enabled
-                    ? "Tài khoản của bạn đang được bảo vệ bằng mã xác thực hai lớp."
+                    ? "Mỗi lần đăng nhập cần thêm mã 6 số từ ứng dụng xác thực."
                     : !status.available
                       ? "Máy chủ chưa bật xác thực hai lớp."
-                      : "Bật xác thực hai lớp để yêu cầu mã OTP mỗi lần đăng nhập."}
+                      : "Bật để mỗi lần đăng nhập cần thêm mã 6 số từ ứng dụng xác thực."}
                 </p>
               </div>
             </div>
@@ -463,21 +461,17 @@ export function AccountPage() {
   const activeDevices = devices?.filter((device) => !device.revoked_at) ?? [];
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-50/60 safe-bottom safe-bottom-nav">
-      <div className="enter mx-auto max-w-4xl space-y-5 p-4 md:p-8">
-        <header>
-          <p className="text-xs font-medium uppercase tracking-[0.16em] text-slate-400">Tài khoản cá nhân</p>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">Hồ sơ & thiết bị</h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-500">Quản lý thông tin hiển thị, bảo mật hai lớp và thu hồi quyền truy cập trên các thiết bị đã đăng nhập.</p>
-        </header>
+    <div className="h-full overflow-y-auto bg-slate-50 safe-bottom safe-bottom-nav">
+      <div className="enter mx-auto max-w-4xl space-y-3 p-3 md:p-4">
+        <h1 className="px-1 text-lg font-semibold tracking-tight text-slate-950">Hồ sơ & thiết bị</h1>
 
-        <Card title="Hồ sơ" description="Tên và ảnh này được hiển thị trong tin nhắn, tài liệu và cuộc họp.">
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-[96px_1fr]">
-            <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-slate-900 text-2xl font-semibold text-white">
+        <Card title="Hồ sơ" hint={me?.email}>
+          <div className="flex items-start gap-4">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-900 text-xl font-semibold text-white">
               {avatar ? <img className="h-full w-full object-cover" src={avatar} alt="Ảnh đại diện" /> : (name || me?.email || "L").slice(0, 1).toUpperCase()}
             </div>
             <form
-              className="space-y-4"
+              className="grid min-w-0 flex-1 gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end"
               onSubmit={(event) => {
                 event.preventDefault();
                 setMessage(undefined);
@@ -490,69 +484,72 @@ export function AccountPage() {
                 );
               }}
             >
-              <label className="block text-sm">
-                <span className="block text-xs font-medium text-slate-600">Tên hiển thị</span>
-                <input className="input-mobile-safe mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition motion-reduce:transition-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} />
+              <label className="block text-xs font-medium text-slate-600">
+                Tên hiển thị
+                <input className="input-mobile-safe mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-100" value={name} maxLength={120} onChange={(event) => setName(event.target.value)} />
               </label>
-              <label className="block text-sm">
-                <span className="block text-xs font-medium text-slate-600">Liên kết ảnh đại diện</span>
-                <input className="input-mobile-safe mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition motion-reduce:transition-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100" type="url" placeholder="https://..." value={avatar} onChange={(event) => setAvatar(event.target.value)} />
+              <label className="block text-xs font-medium text-slate-600">
+                Liên kết ảnh đại diện
+                <input className="input-mobile-safe mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-slate-500 focus:ring-2 focus:ring-slate-100" type="url" placeholder="https://..." value={avatar} onChange={(event) => setAvatar(event.target.value)} />
               </label>
-              <div className="flex flex-wrap items-center gap-3">
-                <button type="submit" disabled={!name.trim() || updateProfile.isPending} className="touch-target-row w-full rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition motion-reduce:transition-none hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto md:min-h-0">
+                <button type="submit" disabled={!name.trim() || updateProfile.isPending} className="touch-target-row rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50 md:h-[38px] md:min-h-0">
                   {updateProfile.isPending ? "Đang lưu…" : "Lưu thay đổi"}
                 </button>
-                <span className="break-all text-xs text-slate-500">{me?.email}</span>
-                {message && <span className="text-xs font-medium text-slate-700">{message}</span>}
-              </div>
+                {message && <p role="status" className="text-xs font-medium text-slate-700 md:col-span-3">{message}</p>}
             </form>
           </div>
         </Card>
 
         <TwoFactorCard />
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <Card title="Phiên ứng dụng di động" description="Các phiên được tạo khi đăng nhập bằng ứng dụng Lạc trên điện thoại hoặc máy tính bảng.">
-            <div className="enter space-y-2">
-              {sessionsLoading && <ListSkeleton rows={2} showAvatar={false} lines={2} />}
-              {!sessionsLoading && activeSessions.length === 0 && (
-                <EmptyState compact title="Chưa có phiên di động đang hoạt động" />
-              )}
-              {activeSessions.map((session) => (
-                <div key={session.id} className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 p-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-slate-800">{session.device_label || "Thiết bị di động"}</p>
-                    <p className="mt-1 text-[11px] text-slate-400">Tạo {formatDate(session.created_at)}</p>
-                    <p className="text-[11px] text-slate-400">Hạn làm mới {formatDate(session.refresh_expires_at)}</p>
-                  </div>
-                  <button disabled={revokeSession.isPending} onClick={() => revokeSession.mutate(session.id)} className="touch-target shrink-0 rounded-md px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 md:min-h-0 md:min-w-0">Thu hồi</button>
-                </div>
-              ))}
-            </div>
-          </Card>
-
-          <Card title="Thiết bị nhận thông báo" description="Thiết bị đã đăng ký nhận thông báo đẩy trong không gian làm việc hiện tại.">
-            <div className="enter space-y-2">
-              {devicesLoading && <ListSkeleton rows={2} showAvatar={false} lines={2} />}
-              {!devicesLoading && activeDevices.length === 0 && (
-                <EmptyState compact title="Chưa có thiết bị nhận thông báo" />
-              )}
-              {activeDevices.map((device) => (
-                <div key={device.id} className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 p-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-medium text-slate-800">{device.device_label || "Thiết bị không tên"}</p>
-                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-500">{device.platform}</span>
-                    </div>
-                    <p className="mt-1 text-[11px] text-slate-400">{device.provider.toUpperCase()} · hoạt động {formatDate(device.last_seen_at)}</p>
-                  </div>
-                  <button disabled={revokeDevice.isPending} onClick={() => revokeDevice.mutate(device.id)} className="touch-target shrink-0 rounded-md px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 md:min-h-0 md:min-w-0">Gỡ</button>
-                </div>
-              ))}
-            </div>
-          </Card>
-        </div>
+        <Card title="Thiết bị">
+          <DeviceList title="Đăng nhập bằng ứng dụng điện thoại" loading={sessionsLoading} empty="Chưa có điện thoại nào đăng nhập.">
+            {activeSessions.map((s) => (
+              <DeviceRow
+                key={s.id}
+                name={s.device_label || "Thiết bị di động"}
+                sub={`Đăng nhập ${formatDate(s.created_at)}, hết hạn ${formatDate(s.refresh_expires_at)}`}
+                action="Đăng xuất"
+                busy={revokeSession.isPending}
+                onAction={() => revokeSession.mutate(s.id)}
+              />
+            ))}
+          </DeviceList>
+          <DeviceList title="Nhận thông báo" loading={devicesLoading} empty="Chưa có thiết bị nào. Bật ở nút chuông, mục Cài đặt.">
+            {activeDevices.map((d) => (
+              <DeviceRow
+                key={d.id}
+                name={d.device_label || "Thiết bị không tên"}
+                sub={`Hoạt động ${formatDate(d.last_seen_at)}`}
+                action="Gỡ"
+                busy={revokeDevice.isPending}
+                onAction={() => revokeDevice.mutate(d.id)}
+              />
+            ))}
+          </DeviceList>
+        </Card>
       </div>
     </div>
+  );
+}
+
+function DeviceList({ title, loading, empty, children }: { title: string; loading: boolean; empty: string; children: ReactNode[] }) {
+  return (
+    <div className="border-t border-slate-100 py-3 first:border-t-0 first:pt-0 last:pb-0">
+      <h3 className="text-xs font-medium text-slate-600">{title}</h3>
+      {loading ? <ListSkeleton rows={1} showAvatar={false} lines={1} /> : children.length ? <ul className="divide-y divide-slate-100">{children}</ul> : <p className="mt-1 text-sm text-slate-500">{empty}</p>}
+    </div>
+  );
+}
+
+function DeviceRow({ name, sub, action, busy, onAction }: { name: string; sub: string; action: string; busy: boolean; onAction: () => void }) {
+  return (
+    <li className="flex items-center justify-between gap-3 py-2">
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium text-slate-900">{name}</span>
+        <span className="block text-xs text-slate-500">{sub}</span>
+      </span>
+      <button type="button" disabled={busy} onClick={onAction} aria-label={`${action} ${name}`} className="touch-target-row shrink-0 rounded-md px-2.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50 md:h-8 md:min-h-0">{action}</button>
+    </li>
   );
 }

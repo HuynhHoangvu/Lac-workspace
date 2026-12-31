@@ -504,7 +504,8 @@ type MoveInput struct {
 
 // Move puts a deal in a stage at a place in the column.
 func (s *Service) Move(ctx context.Context, dealID string, in MoveInput) (Deal, error) {
-	return s.edit(ctx, dealID, in.Version, func(tx pgx.Tx, a Access, d Deal, emit func(string, string, map[string]any) error) error {
+	won := false
+	d, err := s.edit(ctx, dealID, in.Version, func(tx pgx.Tx, a Access, d Deal, emit func(string, string, map[string]any) error) error {
 		if d.LostAt != nil {
 			return apperr.Conflict.WithMessage("Cơ hội này đã đóng. Hãy mở lại trước khi chuyển.")
 		}
@@ -551,10 +552,15 @@ func (s *Service) Move(ctx context.Context, dealID string, in MoveInput) (Deal, 
 			return err
 		}
 		if to.Kind == "won" {
+			won = true
 			return emit("deal.won", d.ID, data)
 		}
 		return nil
 	})
+	if err == nil && won {
+		s.tellWon(ctx, d)
+	}
+	return d, err
 }
 
 // place is the position above BeforeID, first, or last in the column.

@@ -98,6 +98,8 @@ export type Summary = {
   won: number;
   won_count: number;
   won_before: number;
+  won_today: number;
+  recent_won: Deal[];
   target: number;
   open: number;
   open_value: number;

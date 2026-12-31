@@ -513,10 +513,11 @@ func (s *store) RemoveMember(ctx context.Context, tenantID, projectID, userID st
 	return err
 }
 
-// Audience is everyone whose open project screens should refresh: the owner and the members.
+// Audience is everyone whose open project screens should refresh: the owner, the members and the administrators.
 func (s *store) Audience(ctx context.Context, tenantID, projectID string) []string {
 	var ids []string
 	_ = s.db.QueryRow(ctx, `SELECT ARRAY[p.owner_id] || ARRAY(SELECT user_id FROM meegle_project_members m WHERE m.project_id = p.id)
+			|| ARRAY(SELECT user_id FROM memberships w WHERE w.tenant_id = p.tenant_id AND w.status = 'active' AND w.role IN ('OWNER', 'ADMIN'))
 		FROM meegle_projects p WHERE p.tenant_id = $1 AND p.id = $2`, tenantID, projectID).Scan(&ids)
 	return ids
 }
